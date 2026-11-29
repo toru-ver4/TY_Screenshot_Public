@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TY Screenshot 1.0.0 マニュアル</title>
+<style>
+  :root { color-scheme: light; --ink: #182834; --muted: #465a66; --accent: #006477;
+    --line: #d4e0e5; --pale: #edf6f7; --paper: #fff; --canvas: #f7f9fa; }
+  * { box-sizing: border-box; }
+  html { scroll-padding-top: 1rem; }
+  body { margin: 0; color: var(--ink); background: var(--canvas);
+    font: 16px/1.8 "Yu Gothic UI", "Hiragino Sans", Meiryo, sans-serif; overflow-wrap: anywhere; }
+  .wrap { max-width: 76rem; margin: auto; padding-inline: clamp(1rem, 4vw, 3rem); }
+  header { background: #102d39; color: #fff; padding-block: 2.5rem; }
+  header p { margin: .35rem 0 0; color: #d2e9ef; }
+  h1 { font-size: clamp(1.9rem, 5vw, 3.25rem); line-height: 1.18; margin: 0; }
+  h2 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.35; margin: 0 0 1rem; }
+  h3 { font-size: 1.2rem; margin: 1.65rem 0 .5rem; }
+  h4 { margin: 1.2rem 0 .35rem; }
+  p, ul, ol, pre { margin: .65rem 0; }
+  a { color: var(--accent); text-underline-offset: .2em; }
+  a:hover { text-decoration-thickness: .13em; }
+  a:focus-visible { outline: 3px solid #127d97; outline-offset: 3px; }
+  nav { background: var(--paper); border-bottom: 1px solid var(--line); }
+  nav ul { list-style: none; display: flex; flex-wrap: wrap; column-gap: 1.35rem;
+    row-gap: .5rem; padding: .9rem 0; margin: 0; }
+  main { padding-block: .25rem 3rem; }
+  section { padding: 1.8rem 0; border-bottom: 1px solid var(--line); }
+  .note { border-inline-start: .22rem solid #278899; padding: .65rem .9rem; background: var(--pale); }
+  .refs, figcaption { color: var(--muted); font-size: .93rem; }
+  .refs a + a { margin-inline-start: .8rem; }
+  figure { margin: 1.2rem 0; }
+  figcaption { margin-top: .4rem; }
+  .screen-scroll, .table-scroll { overflow-x: auto; }
+  .table-scroll table { min-width: 30rem; }
+  #performance table { min-width: 21rem; }
+  .screen { position: relative; min-width: 51rem; }
+  .screen img { display: block; width: 100%; height: auto; border-radius: .45rem; }
+  .pin { position: absolute; left: calc(var(--x) * 100% / 1452);
+    top: calc(var(--y) * 100% / 1102); transform: translate(-50%, -50%); color: #102834;
+    background: #b3efff; border: 1px solid #102834; border-radius: 50%; width: 1.44rem;
+    height: 1.44rem; display: grid; place-items: center; font-weight: 700; font-size: .72rem;
+    line-height: 1; text-decoration: none; }
+  .pin:hover, .pin:focus-visible { background: white; z-index: 1; }
+  .pin:target { background: white; outline: 3px solid #127d97; outline-offset: 3px; z-index: 2; }
+  .toolbar-pin::after, .side-pin::after { position: absolute; content: ""; background: #b3efff; }
+  .toolbar-pin::after { width: 1px; height: .38rem; bottom: 100%; left: 50%; }
+  .side-pin::after { height: 1px; width: .38rem; left: 100%; top: 50%; }
+  table { width: 100%; border-collapse: collapse; background: var(--paper); }
+  th, td { padding: .47rem .65rem; vertical-align: top; border-bottom: 1px solid var(--line); text-align: left; }
+  thead th { background: var(--pale); }
+  .ui-label { min-width: 8.5rem; }
+  tr:target > * { background: #d9f1f6; }
+  code, pre, kbd { font-family: Consolas, "Cascadia Mono", monospace; }
+  code, kbd { background: #e8eef0; border-radius: .2em; padding: .06em .21em; }
+  pre { background: #eaf1f4; padding: .7rem .95rem; border-radius: .35rem; overflow-x: auto;
+    line-height: 1.6; }
+  pre code { padding: 0; background: none; }
+  footer { padding-block: 1.2rem; color: var(--muted); }
+  @media print {
+    body { background: white; color: black; }
+    header { background: white; color: black; padding-block: .4rem; }
+    header p { color: black; }
+    nav { display: none; }
+    .screen { min-width: 0; }
+    .pin { print-color-adjust: exact; width: 1rem; height: 1rem; font-size: .62rem; }
+    figure, tr, pre { break-inside: avoid; }
+    h2, h3, h4 { break-after: avoid; }
+  }
+</style>
+</head>
+<body>
+<header id="top">
+  <div class="wrap">
+    <h1>TY Screenshot マニュアル</h1>
+    <p>Windows での SDR・HDR スクリーンショットの撮影、編集、色の計測 · バージョン 1.0.0</p>
+  </div>
+</header>
+<nav aria-label="目次"><div class="wrap"><ul>
+  <li><a href="#overview">はじめに</a></li>
+  <li><a href="#screen">画面とボタン</a></li>
+  <li><a href="#operations">撮影・編集の手順</a></li>
+  <li><a href="#formats">保存形式とコピー</a></li>
+  <li><a href="#color">色変換の仕組み</a></li>
+  <li><a href="#implementation">再実装用の詳細仕様</a></li>
+  <li><a href="#performance">編集のパフォーマンス</a></li>
+  <li><a href="#checks">照合用の数値とテスト</a></li>
+</ul></div></nav>
+<main class="wrap">
+<section id="overview">
+  <h2>はじめに</h2>
+  <p>TY Screenshot は、Windows の Snipping Tool を参考に筆者が自分用に作ったスクリーンショットツールです。HDR の編集・保存に加え、カラーピッカーも使えます。このマニュアルでは、撮影範囲の指定から図形やテキストの追加、画素の確認、保存、再編集までの手順を説明します。</p>
+  <p>撮影した画像は <strong>SDR（sRGB）</strong> または <strong>HDR（BT.2100-PQ）</strong> で編集できます。追加した矢印、テキスト、番号スタンプなどは、選んだ編集モードで画像と合成して PNG または AVIF に保存します。カラーピッカーでは、合成後の画像を拡大して画素の 10 ビット RGB 値を確認できます。撮影後の編集モードを HDR にしている場合は、その値から求めた輝度 Y も表示します。</p>
+  <h3>起動する</h3>
+  <p class="note"><strong>動作確認環境</strong>　Windows 11 の「HDR を使用する」をオンにした環境で、動作テストをしています。</p>
+  <ol>
+    <li>実行ファイル、DLL、サブフォルダーは、配布フォルダーの構成のまま置きます。</li>
+    <li>配布フォルダーの <code>TY_Screenshot.exe</code> を起動します。</li>
+  </ol>
+  <p><a href="#screen">画面とボタン</a>でツールの位置とショートカットを確認できます。撮影を始めるときは<a href="#take-screenshot">スクリーンショットを撮る</a>を参照してください。</p>
+</section>
+
+<section id="screen">
+  <h2>画面とボタン</h2>
+  <p>図1の③〜⑧は、図形やテキストを追加したり、画像の一部をぼかしたりする描画ツールです。右側の「調整」パネルでは、<a href="#fig1-ui-19">⑲ オブジェクトの設定</a>で色や線幅などを変更できます。</p>
+  <figure>
+    <div class="screen-scroll">
+      <div class="screen">
+        <img src="manual-assets/editor-hdr.png" width="1452" height="1102" alt="TY Screenshotの実画面。上に操作ツール、中央にスクリーンショット、右に調整パネル、下に履歴を開くボタンと画像の状態が表示されています。">
+        <a id="fig1-ui-1" class="pin toolbar-pin" style="--x:74;--y:113" href="#ui-1" aria-label="1 新規">1</a>
+        <a id="fig1-ui-2" class="pin toolbar-pin" style="--x:176;--y:114" href="#ui-2" aria-label="2 選択・移動">2</a>
+        <a id="fig1-ui-3" class="pin toolbar-pin" style="--x:227;--y:114" href="#ui-3" aria-label="3 矢印">3</a>
+        <a id="fig1-ui-4" class="pin toolbar-pin" style="--x:278;--y:114" href="#ui-4" aria-label="4 矩形">4</a>
+        <a id="fig1-ui-5" class="pin toolbar-pin" style="--x:330;--y:114" href="#ui-5" aria-label="5 番号スタンプ">5</a>
+        <a id="fig1-ui-6" class="pin toolbar-pin" style="--x:381;--y:114" href="#ui-6" aria-label="6 ぼかし">6</a>
+        <a id="fig1-ui-7" class="pin toolbar-pin" style="--x:432;--y:114" href="#ui-7" aria-label="7 テキスト">7</a>
+        <a id="fig1-ui-8" class="pin toolbar-pin" style="--x:484;--y:114" href="#ui-8" aria-label="8 吹き出し">8</a>
+        <a id="fig1-ui-9" class="pin toolbar-pin" style="--x:555;--y:114" href="#ui-9" aria-label="9 元に戻す">9</a>
+        <a id="fig1-ui-10" class="pin toolbar-pin" style="--x:606;--y:114" href="#ui-10" aria-label="10 やり直す">10</a>
+        <a id="fig1-ui-11" class="pin toolbar-pin" style="--x:657;--y:114" href="#ui-11" aria-label="11 カラーピッカー">11</a>
+        <a id="fig1-ui-12" class="pin toolbar-pin" style="--x:1176;--y:110" href="#ui-12" aria-label="12 SDR">12</a>
+        <a id="fig1-ui-13" class="pin toolbar-pin" style="--x:1236;--y:110" href="#ui-13" aria-label="13 HDR">13</a>
+        <a id="fig1-ui-14" class="pin toolbar-pin" style="--x:1306;--y:114" href="#ui-14" aria-label="14 コピー">14</a>
+        <a id="fig1-ui-15" class="pin toolbar-pin" style="--x:1357;--y:114" href="#ui-15" aria-label="15 保存">15</a>
+        <a id="fig1-ui-16" class="pin toolbar-pin" style="--x:1408;--y:114" href="#ui-16" aria-label="16 その他">16</a>
+        <a id="fig1-ui-17" class="pin" style="--x:121;--y:290" href="#ui-17" aria-label="17 キャンバス">17</a>
+        <a id="fig1-ui-18" class="pin side-pin" style="--x:1081;--y:174" href="#ui-18" aria-label="18 調整対象">18</a>
+        <a id="fig1-ui-19" class="pin side-pin" style="--x:1081;--y:238" href="#ui-19" aria-label="19 オブジェクトの設定">19</a>
+        <a id="fig1-ui-20" class="pin side-pin" style="--x:1081;--y:609" href="#ui-20" aria-label="20 画像の外枠">20</a>
+        <a id="fig1-ui-21" class="pin side-pin" style="--x:1081;--y:780" href="#ui-21" aria-label="21 表示倍率">21</a>
+        <a id="fig1-ui-22" class="pin" style="--x:254;--y:1050" href="#ui-22" aria-label="22 最近のキャプチャを表示">22</a>
+        <a id="fig1-ui-23" class="pin" style="--x:601;--y:1087" href="#ui-23" aria-label="23 ステータスバー">23</a>
+        <a id="fig1-ui-24" class="pin side-pin" style="--x:1280;--y:19" href="#ui-24" aria-label="24 ウィンドウの操作">24</a>
+      </div>
+    </div>
+    <figcaption>図1　編集画面。図の番号を選ぶと、対応する操作の説明に移動します。狭い画面では図を横にスクロールできます。 <a href="manual-assets/editor-hdr.png">原寸のHDR PNGを開く</a></figcaption>
+  </figure>
+  <div class="table-scroll"><table>
+    <caption>図1の番号と操作の対応</caption>
+    <thead><tr><th scope="col">番号</th><th scope="col" class="ui-label">名前</th><th scope="col">操作</th></tr></thead>
+    <tbody>
+      <tr id="ui-1"><td>①</td><th scope="row">新規</th><td>撮影範囲を選ぶ画面を開きます。<kbd>PrintScreen</kbd> または <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F11</kbd> でも開始できます。</td></tr>
+      <tr id="ui-2"><td>②</td><th scope="row">選択・移動</th><td>追加したオブジェクトをクリックして選択し、ドラッグして移動します。<kbd>V</kbd></td></tr>
+      <tr id="ui-3"><td>③</td><th scope="row">矢印</th><td>始点から矢印の先端までドラッグします。<kbd>A</kbd></td></tr>
+      <tr id="ui-4"><td>④</td><th scope="row">矩形</th><td>ドラッグで矩形の枠線を描きます。<kbd>R</kbd></td></tr>
+      <tr id="ui-5"><td>⑤</td><th scope="row">番号スタンプ</th><td>クリックで連番のスタンプを置きます。選択して横のハンドルをドラッグすると拡大・縮小できます。<kbd>N</kbd></td></tr>
+      <tr id="ui-6"><td>⑥</td><th scope="row">ぼかし</th><td>ドラッグして指定した領域をぼかします。<kbd>B</kbd></td></tr>
+      <tr id="ui-7"><td>⑦</td><th scope="row">テキスト</th><td>ドラッグ中の枠で配置範囲を確認し、開いたダイアログに文字を入力します。<kbd>T</kbd></td></tr>
+      <tr id="ui-8"><td>⑧</td><th scope="row">吹き出し</th><td>吹き出しの形を見ながら、配置する範囲を決めます。新しい吹き出しに文字を入力している間も形が表示されます。入力を確定すると文字が入ります。<kbd>C</kbd></td></tr>
+      <tr id="ui-9"><td>⑨</td><th scope="row">元に戻す</th><td>直前の編集を取り消します。<kbd>Ctrl</kbd>+<kbd>Z</kbd></td></tr>
+      <tr id="ui-10"><td>⑩</td><th scope="row">やり直す</th><td>取り消した編集を再適用します。<kbd>Ctrl</kbd>+<kbd>Y</kbd> または <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></td></tr>
+      <tr id="ui-11"><td>⑪</td><th scope="row">カラーピッカー</th><td>画素の拡大表示と RGB・座標の読み取りをオン／オフします。編集モードが HDR の場合は輝度 Y も表示します。<kbd>Q</kbd></td></tr>
+      <tr id="ui-12"><td>⑫</td><th scope="row">SDR</th><td>撮影時の画像から SDR の編集画像を作ります。保存時の色は sRGB です。<kbd>S</kbd> で SDR と HDR を切り替えます。</td></tr>
+      <tr id="ui-13"><td>⑬</td><th scope="row">HDR</th><td>撮影時の画像から HDR の編集画像を作ります。保存時の色は BT.2100-PQ です。<kbd>S</kbd> で HDR と SDR を切り替えます。</td></tr>
+      <tr id="ui-14"><td>⑭</td><th scope="row">コピー</th><td>追加したオブジェクトと外枠を合成した画像を sRGB でコピーします。<kbd>Ctrl</kbd>+<kbd>C</kbd></td></tr>
+      <tr id="ui-15"><td>⑮</td><th scope="row">保存</th><td>現在のモードでPNGまたはAVIFに書き出します。最初はWindowsの「ダウンロード」が開きます。<kbd>Ctrl</kbd>+<kbd>S</kbd></td></tr>
+      <tr id="ui-16"><td>⑯</td><th scope="row">その他</th><td>新規、コピー、保存、トレイへの格納、アプリの終了を選べます。</td></tr>
+      <tr id="ui-17"><td>⑰</td><th scope="row">キャンバス</th><td>ホイールでズームし、中ボタンのドラッグで表示位置を動かします。キャンバスにポインターを重ねると操作ガイドが表示されます。</td></tr>
+      <tr id="ui-18"><td>⑱</td><th scope="row">調整対象</th><td>選んでいるオブジェクトの種類を表示します。何も選んでいないときは「新しいオブジェクトの設定」と表示します。</td></tr>
+      <tr id="ui-19"><td>⑲</td><th scope="row">オブジェクトの設定</th><td>右側の「調整」パネル内で、色、線幅、文字サイズ、文字の横・縦の位置、ぼかし半径を設定します。「色」を押すと、同じ角丸の枠の中にパレットが開きます。</td></tr>
+      <tr id="ui-20"><td>⑳</td><th scope="row">画像の外枠</th><td>画像の周囲に0～10 pxの外枠を追加します。0で外枠を解除します。「枠の色」でパレットを開きます。</td></tr>
+      <tr id="ui-21"><td>㉑</td><th scope="row">表示倍率</th><td>画像の表示サイズを変えます。Fit または任意の倍率を選べます。<kbd>1</kbd> で 100%、<kbd>2</kbd> で 200%、<kbd>3</kbd> で 300%、<kbd>4</kbd> で 400%、<kbd>0</kbd> で Fit に切り替えます。</td></tr>
+      <tr id="ui-22"><td>㉒</td><th scope="row">最近のキャプチャを表示</th><td>画面下部の枠付きボタンで一覧を開きます。矢印で一覧が開いているかどうかを確認できます。一覧の画像をクリックすると、最後の編集状態から再開できます。</td></tr>
+      <tr id="ui-23"><td>㉓</td><th scope="row">ステータスバー</th><td>画像サイズ、表示倍率、編集モード、表示先のSDR白レベルを確認できます。保存結果などもここに表示します。</td></tr>
+      <tr id="ui-24"><td>㉔</td><th scope="row">ウィンドウの操作</th><td>タイトルバー右端のボタンで最小化、最大化・元のサイズへの復帰、トレイへの格納（×）を行えます。</td></tr>
+    </tbody>
+  </table></div>
+  <p>「新規」「色」「枠の色」「最近のキャプチャを表示」の各ボタンと、右側にある線幅・文字・ぼかし・外枠・表示倍率などの入力欄は、上下の余白が小さくなっています。</p>
+</section>
+
+<section id="operations">
+  <h2>撮影・編集の手順</h2>
+
+  <h3 id="take-screenshot">スクリーンショットを撮る</h3>
+  <ol>
+    <li>ツールバーの<a href="#fig1-ui-1">①「新規」ボタン</a>を押します。エディターが隠れ、撮影範囲を選ぶ画面に切り替わります。</li>
+    <li>撮影したい範囲に合わせて操作します。
+      <ul>
+        <li><strong>モニター全体</strong>を撮るには、対象のモニターにポインターを移し、「このモニター全体をキャプチャ」を押します。ウィンドウが画面を覆っていても、そのモニターに見えている内容を端から端まで取得し、その場で確定します。</li>
+        <li><strong>ウィンドウ</strong>を撮るには、目的のウィンドウをクリックして範囲を仮決定します。ウィンドウが複数のモニターにまたがる場合は、クリックした側のモニターに表示されている部分が対象です。</li>
+        <li><strong>任意の矩形</strong>を撮るには、対角の2点を結ぶようにドラッグします。範囲はドラッグを始めたモニターの境界で止まります。</li>
+      </ul>
+    </li>
+    <li>仮決定した範囲を変える場合は、同じモニター内で調整します。
+      <ul>
+        <li><strong>マウス</strong>で動かすには、範囲の内側をドラッグします。大きさを変えるには、8か所のハンドルを使います。ハンドルをドラッグしている間は拡大鏡が表示されます。</li>
+        <li><strong>キーボード</strong>で動かすには、矢印キーを押します。1 pxずつ移動します。<kbd>Shift</kbd> を押しながら矢印キーを使うと、右端や下端を動かして大きさを変えられます。<kbd>Ctrl</kbd> を併用すると、10 px刻みで調整できます。</li>
+      </ul>
+    </li>
+    <li>範囲を仮決定している場合は、選択範囲の下または上に出る「キャプチャ」をクリックして確定します。<kbd>Enter</kbd> を押すか、マウスの左ボタンでダブルクリックしても確定できます。</li>
+  </ol>
+  <p>撮影を中止するには、「キャンセル」をクリックするか、<kbd>Esc</kbd> を押すか、右クリックします。</p>
+
+  <h3 id="edit-annotations">図形やテキストを追加・編集する</h3>
+  <p>図形やテキストを追加したり、画像の一部をぼかしたりするには、ツールバーの描画ツールを選び、キャンバスで操作します。描画ツールは<a href="#fig1-ui-3">③ 矢印</a>、<a href="#fig1-ui-4">④ 矩形</a>、<a href="#fig1-ui-5">⑤ 番号スタンプ</a>、<a href="#fig1-ui-6">⑥ ぼかし</a>、<a href="#fig1-ui-7">⑦ テキスト</a>、<a href="#fig1-ui-8">⑧ 吹き出し</a>です。どの描画ツールを使っていても、追加済みのオブジェクトにポインターを合わせると選択できます。</p>
+  <ul>
+    <li><a href="#fig1-ui-2">② 選択・移動</a>では、オブジェクトをクリックして選び、ドラッグして動かします。</li>
+    <li><strong>文字の書き直し</strong>は、テキストまたは吹き出しをダブルクリックします。</li>
+    <li><strong>削除</strong>は、対象のオブジェクトを選んで <kbd>Delete</kbd> または <kbd>Backspace</kbd> を押します。</li>
+  </ul>
+  <p>色や線幅は、右側の「調整」パネルにある<a href="#fig1-ui-19">⑲ オブジェクトの設定</a>で変更します。文字の位置は、横方向なら左・中央・右、縦方向なら上・中央・下から選べます。</p>
+  <p>色は8色のパレット、彩度・明度の色面、色相スライダー、Hex入力で指定できます。白換算の輝度も確認できます。⑲ の「色」と、<a href="#fig1-ui-20">⑳ 画像の外枠</a>にある「枠の色」は、一方を開くと他方が閉じます。</p>
+  <p>矢印や矩形などは、撮影範囲の外にも描いたり移動したりできます。キャンバスは線幅や矢じりが収まる範囲まで自動で広がり、画像の外側の空き部分は透明になります。ぼかしの対象は、撮影した画像の内側です。</p>
+
+  <h3 id="inspect-pixels">カラーピッカーで画素を調べる</h3>
+  <ol>
+    <li>ツールバーの<a href="#fig1-ui-11">⑪「カラーピッカー」アイコン</a>を押してオンにします。</li>
+    <li>調べたい画素にポインターを合わせます。拡大鏡の十字と四角が、測っている画素を示します。</li>
+  </ol>
+  <ul>
+    <li><strong>座標</strong>の原点 <code>(0, 0)</code> は、外枠や透明領域を含む合成画像の左上です。</li>
+    <li><strong>RGB</strong>は0～1023のフルレンジです。</li>
+    <li><strong>不透明度</strong>は、アルファ付きの合成画像で表示します。</li>
+    <li><strong>輝度 Y</strong>は、<a href="#fig1-ui-13">⑬ HDR</a> で編集中に表示します。画素の 10 ビット RGB 値から求めます。</li>
+  </ul>
+  <p>色調整に表示する<strong>白換算の輝度</strong>は、線形 RGB の最大値を R・G・B の3成分すべてに使ったときの、白の輝度です。</p>
+
+  <h3 id="save-screenshot">画像を保存する</h3>
+  <p>右上の<a href="#fig1-ui-15">⑮「保存」アイコン</a>を押し、共有用の PNG または AVIF を書き出します。別のフォルダーに保存すると、アプリを実行している間は、次の保存でも同じフォルダーが開きます。出力の違いは<a href="#formats">保存形式とコピー</a>を参照してください。</p>
+
+  <h3 id="reopen-screenshot">過去のスクリーンショットを再編集する</h3>
+  <p>過去のスクリーンショットを開き直すと、撮影時の画像と最新の編集状態が読み込まれ、編集を続けられます。</p>
+  <ol>
+    <li>画面下部の<a href="#fig1-ui-22">㉒「最近のキャプチャを表示」ボタン</a>を押します。</li>
+    <li>一覧から再編集したい画像のサムネイルを選びます。</li>
+  </ol>
+  <p>撮影した画像は <code>ダウンロード\TY Screenshot\Recent</code> に編集用ファイルとして自動保存されます。ディスクに保存する版は、スクリーンショットごとに1つです。</p>
+  <p>履歴が2 GBに達すると、一覧に整理の案内が出ます。「履歴フォルダーを開く」から、不要な項目を整理できます。</p>
+
+  <h3 id="close-editor">ウィンドウを閉じる・アプリを終了する</h3>
+  <ul>
+    <li>ウィンドウを閉じてトレイに格納するには、ウィンドウの×を押します。</li>
+    <li>アプリのプロセスを終了するには、<a href="#fig1-ui-16">⑯「その他」アイコン</a>で開くメニューか、トレイメニューから「終了」を選びます。</li>
+  </ul>
+</section>
+
+<section id="formats">
+  <h2>保存形式とコピー</h2>
+  <div class="table-scroll"><table>
+    <caption>形式ごとの色と画質</caption>
+    <thead><tr><th scope="col">出力</th><th scope="col">色と画質</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">PNG</th><td>編集モードに応じたSDRまたはHDRの16ビットRGBを可逆圧縮します。</td></tr>
+      <tr><th scope="row">AVIF</th><td>編集モードに応じたSDRまたはHDRの10ビットRGBを、色の解像度を落とさず可逆圧縮します。</td></tr>
+      <tr><th scope="row">クリップボード</th><td>他のアプリに貼り付けやすいよう、HDRで編集中の画像も8ビットのsRGBにして渡します。</td></tr>
+    </tbody>
+  </table></div>
+  <p>保存やコピーをすると、追加したオブジェクトと外枠も画像に反映されます。キャンバスが広がったときの透明度はPNG・AVIF・クリップボードにも引き継がれます。選択ハンドル、ドラッグ中のガイド枠、カラーピッカーは画面上の操作用です。</p>
+  <h3>画像ファイルに記録する色の情報</h3>
+  <p>TY Screenshot は PNG・AVIF に、色域や伝達関数を示す <strong>CICP</strong> を記録します。画像を開くアプリは、この情報から画素の値が sRGB か BT.2100-PQ かを判別できます。</p>
+  <p>HDR 画像には、最も明るい RGB 成分の値（MaxCLL）と画像全体の平均輝度（MaxFALL）を <strong>CLLI</strong> として記録します。画像を表示するアプリは、この情報を使ってモニターに合わせて明るさを調整できます。</p>
+  <p class="refs"><a href="https://trev16.hatenablog.com/entry/2025/09/27/154448">toruのブログ · PNGの色指定を確認する</a><a href="https://trev16.hatenablog.com/entry/2026/04/04/212409">toruのブログ · HDRの輝度情報が静止画表示に与える影響 §5.3</a></p>
+</section>
+
+<section id="color">
+  <h2>色変換の仕組み</h2>
+
+  <h3 id="scrgb">撮影時の HDR の明るさと色</h3>
+  <p>WindowsでHDRを有効にすると、デスクトップ ウィンドウ マネージャー（DWM）は、各ウィンドウの画像を線形scRGBで合成します。scRGB では、reference white より明るい白に 1.0 を超える値を使い、sRGBの色域より外側の色には負の成分も使います。キャプチャ時に各成分を0～1に収めると、明るい部分の階調や広色域の色が失われます。</p>
+  <p>TY Screenshot は Windows Graphics Capture で scRGB の値を浮動小数点のまま取得して保管します。編集モードを切り替えるたびに、その値を sRGB または BT.2100-PQ に変換し直します。一度 SDR に切り替えても、HDR の情報を使って編集に戻れます。</p>
+  <p>撮影するのは、ウィンドウやデスクトップに表示された画素です。たとえばブラウザーが HDR 画像を表示する前にトーンマッピングを行うと、その処理後の色と明るさがスクリーンショットに反映されます。</p>
+  <p class="refs"><a href="https://learn.microsoft.com/en-us/windows/win32/direct3darticles/high-dynamic-range">Microsoft Learn · Advanced ColorとDWM</a><a href="https://learn.microsoft.com/en-us/windows/apps/develop/media-authoring-processing/screen-capture">Microsoft Learn · HDR画面の取得</a><a href="https://trev16.hatenablog.com/entry/2024/06/18/191002">toruのブログ · scRGBでの広色域の表現 §5.6</a><a href="https://trev16.hatenablog.com/entry/2026/04/04/212409">toruのブログ · ブラウザからキャプチャまでの経路 §4.6</a></p>
+
+  <h3 id="units">Windows の scRGB reference white（80 nits）と計算上の 100 nits</h3>
+  <p>Windows の HDR 環境では、scRGB の <code>(1.0, 1.0, 1.0)</code> は 80 nits の reference white です。この値を「100 nits を 1.0 とする」計算にそのまま使うと、80 nits を 100 nits として扱ってしまいます。そこで本ツールでは、実際の明るさを保ったまま、数値の単位をそろえます。</p>
+  <pre><code>100 nitsを1.0とした値 = scRGB値 × 80 / 100</code></pre>
+  <p class="refs"><a href="https://learn.microsoft.com/en-us/windows/win32/direct3darticles/high-dynamic-range#match-your-apps-reference-white-to-the-os-sdr-reference-white-level">Microsoft Learn · Windowsの基準白</a><a href="https://trev16.hatenablog.com/entry/2024/07/30/195204">toruのブログ · Windowsの80 nits基準 §4.1</a><a href="https://trev16.hatenablog.com/entry/2024/06/18/191002">toruのブログ · 100 nits単位での計算例 §5.6</a></p>
+
+  <h3 id="sdr">撮影時の SDR reference white と sRGB</h3>
+  <p>Windows の「SDR content brightness」を変えると、HDR ディスプレイ上の SDR reference white の輝度が変わります。調整後の画素をそのまま sRGB に変換すると、同じ SDR 画面でも、撮影時の設定によって保存画像の明るさが変わります。</p>
+  <p>TY Screenshot は、撮影元のモニターの SDR reference white を Windows から取得し、sRGB の最大値 <code>1.0</code> に対応させます。SDR reference white を上回る成分と 0 を下回る成分は、sRGB の範囲の上限と下限に収めます。</p>
+  <p>実機で確認した2台のモニターでは、SDR reference white が 80 nits のときの scRGB 値 <code>1.0</code> と、240 nits のときの <code>3.0</code> が、どちらも sRGB 値 <code>1.0</code> になりました。</p>
+  <pre><code>相対線形sRGB = clip(scRGB値 × 80 / 撮影時の SDR reference white［nits］, 0, 1)</code></pre>
+  <p>この相対値にsRGBの伝達関数を適用して編集します。表示時には、出力先のモニターの現在の SDR reference white を使います。あとから Windows の設定を変えても、撮影時の SDR reference white で正規化した保存画像の値は変わりません。</p>
+  <p class="refs"><a href="https://learn.microsoft.com/ja-jp/windows/win32/api/wingdi/ns-wingdi-displayconfig_sdr_white_level">Microsoft Learn · SDR reference white を取得する API</a><a href="https://trev16.hatenablog.com/entry/2024/07/30/195204">toruのブログ · スライダーと SDR reference white の実測（付録1）</a></p>
+
+  <h3 id="hdr">HDR 画像の明るさと PQ</h3>
+  <p>BT.2100-PQ は BT.2020 色域を使い、PQ の値で絶対的な明るさを表します。Windows の scRGB とは色と明るさの表し方が異なるため、scRGB の値をそのまま PQ として扱うと、色も輝度も変わります。</p>
+  <p>そこで、scRGB の線形 RGB を BT.2020 色域の RGB に変換し、絶対スケールにそろえてからPQで表します。BT.2020のRGBに変換してから各成分をPQで扱える範囲に収めるため、広色域の色を表す負のscRGB成分も、色の計算に使えます。SDR 編集時に行う SDR reference white による正規化は、HDR画像には適用しません。</p>
+  <pre><code>HDR編集値 = PQで符号化(clip(BT.2020への変換行列 × scRGB値 × 80, 0, 10,000))</code></pre>
+  <p>追加したオブジェクトは、SDR 編集モードでは sRGB、HDR 編集モードでは BT.2100-PQ で画像と合成します。モニター出力ではscRGBに戻してWindowsに渡し、ファイル保存では合成した画素を選んだ形式で書き出します。</p>
+  <p class="refs"><a href="https://www.itu.int/rec/R-REC-BT.2100/en">ITU-R BT.2100 · 原色とPQ特性</a><a href="https://trev16.hatenablog.com/entry/2024/06/18/191002">toruのブログ · scRGBとBT.2020の変換例 §5.6</a></p>
+
+  <h3>HDR 編集時のカラーピッカーの数値</h3>
+  <p>カラーピッカーの輝度 Y は、PQ の RGB 値をそのまま足しても求まりません。まず、表示している 10 ビットの RGB 値を線形の絶対スケールに戻します。それから BT.2020 の輝度係数で重みを付けて足し合わせます。同じ RGB 値を使って計算すると、表示された輝度 Y と照合できます。座標欄の Y は画素の縦位置を示します。</p>
+  <p class="refs"><a href="#color-detail">再実装用の色変換式</a><a href="#checks">照合用の数値</a></p>
+</section>
+
+<section id="implementation">
+  <p class="note"><strong>生成 AI 向けの資料</strong>　ここから先は、生成 AI が TY Screenshot の挙動を再実装し、結果を照合するための技術資料です。</p>
+  <h2>再実装用の詳細仕様</h2>
+  <p>1.0.0の挙動を別言語で再現するときの仕様です。色の数式・座標・ファイル形式は照合対象です。フォント描画やOSへの画像転送までピクセル単位で揃える場合は、記載したAPIと同じ処理を使い、最後の表にあるソースとテストも参照してください。</p>
+
+  <h3 id="color-detail">色変換式と数値精度</h3>
+  <p><var>S</var> は取得した線形scRGBのRGB列ベクトルです。<var>Wcap</var> はキャプチャ時、<var>Wview</var> は表示先の現在のSDR白で、いずれもnitsです。<code>clip</code> はRGBの各成分に適用します。</p>
+
+  <h4>SDRの正規化とモニター出力</h4>
+  <p><code>QueryDisplayConfig</code> で対象の表示経路を調べ、<code>DisplayConfigGetDeviceInfo</code> の <code>DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL</code> で生値を取得します。新規キャプチャは1台のモニター内で確定し、そのモニターの白レベルをスカラーの <var>Wcap</var> として保存します。既存プロジェクトの画素別の白マップにも対応します。</p>
+  <pre><code>SDR白［nits］ = SDRWhiteLevel × 80 / 1000
+SDR編集値    = f_sRGB(clip(S / (Wcap / 80), 0, 1))
+出力scRGB    = f_sRGB⁻¹(合成済みSDR編集値) × (Wview / 80)
+
+f_sRGB(x)    = 12.92 x                         if x ≤ 0.0031308
+             = 1.055 x^(1/2.4) − 0.055         otherwise
+f_sRGB⁻¹(e)  = e / 12.92                       if e ≤ 0.04045
+             = ((e + 0.055) / 1.055)^2.4       otherwise</code></pre>
+  <p class="refs"><a href="https://www.w3.org/TR/css-color-4/#color-conversion-code">W3C · sRGB変換の参照コード</a></p>
+
+  <h4>HDRの原色変換とPQ</h4>
+  <p><var>M</var> は線形BT.709から線形BT.2020への変換行列です。取得値を100 nits単位に換算してからnitsで表す操作は、取得値に80を掛ける操作と数学的に等価です。実装では行列変換の結果に80を掛けます。</p>
+  <pre><code>HDR編集値 = PQ_encode(80 × M × S)
+出力scRGB = M⁻¹ × PQ_decode(合成済みHDR編集値) / 80
+
+M ≈ [0.6274039   0.32928303  0.043313067]
+    [0.06909729  0.9195404   0.011362315]
+    [0.01639144  0.088013306 0.89559525 ]
+
+m1 = 2610/16384    m2 = 2523/32
+c1 = 3424/4096     c2 = 2413/128    c3 = 2392/128
+
+PQ_encode(L) = ((c1 + c2 P) / (1 + c3 P))^m2
+               P = (clip(L, 0, 10000) / 10000)^m1
+PQ_decode(e) = 10000 × (max(Q − c1, 0) / (c2 − c3 Q))^(1/m1)
+               Q = clip(e, 0, 1)^(1/m2)</code></pre>
+  <p>行列は、各原色 <code>(x,y)</code> を <code>(x/y, 1, (1−x−y)/y)</code> の列にした行列を <var>P</var> とし、D65の <code>Y = 1</code> のXYZを <var>w</var> として求めます。<code>A = P × diag(solve(P, w))</code> がRGB→XYZです。<code>M = solve(A2020, A709)</code> をFP64で求めてFP32に丸め、表示用の逆行列はその丸めた行列から計算します。原本、線形RGBの画像変換、編集画像はFP32です。WGC取得時とモニター出力時はFP16のため、そこで生じる量子化が画素に反映されます。</p>
+  <div class="table-scroll"><table>
+    <thead><tr><th scope="col">xy色度</th><th scope="col">R</th><th scope="col">G</th><th scope="col">B</th><th scope="col">白色点</th></tr></thead>
+    <tbody><tr><th scope="row">BT.709 / sRGB</th><td>(0.640, 0.330)</td><td>(0.300, 0.600)</td><td>(0.150, 0.060)</td><td>D65 (0.3127, 0.3290)</td></tr>
+    <tr><th scope="row">BT.2020 / BT.2100</th><td>(0.708, 0.292)</td><td>(0.170, 0.797)</td><td>(0.131, 0.046)</td><td>D65 (0.3127, 0.3290)</td></tr></tbody>
+  </table></div>
+
+  <h4>カラーピッカーの輝度Y</h4>
+  <p>編集画像の符号値からフルレンジ10ビットの表示値 <var>q</var> を求め、同じ <var>q</var> からPQ復号とYの内積をFP64で計算します。Yの係数はBT.2020のRGB→XYZ行列のY行です。</p>
+  <pre><code>q = round_even(clip(合成済みHDR編集値, 0, 1) × 1023)
+[R, G, B] = PQ_decode(float64(q) / 1023)
+Y = 0.2627002120 R + 0.6779980715 G + 0.0593017165 B</code></pre>
+
+  <h3>キャプチャと範囲選択</h3>
+  <ol>
+    <li>Qt起動前にWindowsのDPI認識を Per-Monitor V2 に設定。キャプチャ開始時はエディターを隠し、160 ms後にワーカーで各モニターの画素を順に取得します。グローバルキーは <kbd>PrintScreen</kbd> と <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F11</kbd>。前者の登録に失敗した場合は、同キーだけを対象としたキーボードフックを使います。</li>
+    <li>モニターまたはウィンドウのハンドルからWGCの <code>GraphicsCaptureItem</code> を作ります。フレームプールは free-threaded、FP16 RGBA、2バッファ。カーソルを含めず、最初のフレームを最大3秒待ちます。取得試行の間隔は8 msです。</li>
+    <li>D3D11ステージングテクスチャをマップし、<code>rowPitch</code> とWGCの <code>ContentSize</code> を使って有効な画素のみ読みます。アルファを除外してFP32 RGBへ変換します。各モニターの画素は仮想デスクトップの物理原点を基準に等倍で配置し、モニター間の空白は選択画面のバッファ上でRGB 0にします。</li>
+    <li>未確定時はポインター位置の最前面の対象ウィンドウを候補にし、該当なしならそのモニター全体を候補にします。自プロセス、デスクトップやタスクバーのホスト、不可視・クリック透過のウィンドウなどは候補から除外します。押下から解放の距離が4物理px未満のウィンドウ選択では、対象が1台に収まる場合にWGCで再取得して該当画素を等倍で差し替えます。複数台にまたがる場合は、クリック側のモニター上での交差範囲を取得済みのモニター画像から切り出します。</li>
+    <li>ドラッグが4物理px以上なら矩形選択です。逆方向にドラッグしたときは端を並べ替え、範囲を半開区間 <code>[x0, x1) × [y0, y1)</code> で表します。幅は <code>x1−x0</code>、高さは <code>y1−y0</code> です。ドラッグ開始側のモニターの境界を、仮決定後の移動・調整にも適用します。「このモニター全体をキャプチャ」はそのモニターの境界を直接使って確定します。ウィンドウの再取得で差し替えた画素は、全体を確定する前に元のモニター画像へ戻します。</li>
+    <li>仮決定後は内部ドラッグで平行移動、四隅と各辺中央の計8点でサイズ調整します。ハンドルのヒット半径は12物理pxです。確定バーは選択対象のモニター内に収めます。仮決定前は上部の最大1100×100物理px、仮決定後は最大680×58物理pxです。仮決定後は範囲の下に12 px離して配置し、収まらなければ上を試し、どちらも収まらなければ余裕が大きい側から画面内に収めます。</li>
+  </ol>
+  <p>押下・解放の位置にはイベントに記録された座標を使用し、解放時の位置で最終形状を更新します。取得待ちを除き、描画直前に最新の <code>GetCursorPos</code> を取得し、未確定時・ドラッグ中の表示に反映します。これにより、描画が遅れたときに古いマウスイベントの位置を順に表示し続けることを避けます。</p>
+
+  <h3 id="magnifier">2種類の拡大鏡</h3>
+  <div class="table-scroll"><table>
+    <thead><tr><th scope="col">項目</th><th scope="col">キャプチャ範囲選択</th><th scope="col">編集カラーピッカー</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">表示条件</th><td>仮決定前、または仮決定後のハンドルドラッグ中。</td><td>ツールがオン、カーソルがキャンバス内、対応する画素が合成画像内、ポップアップがキャンバス内に収まるとき。</td></tr>
+      <tr><th scope="row">入力画素</th><td>凍結した原本から作った、暗転処理前のFP16 scRGB画像。</td><td>通常は合成後・ズーム前の浮動小数編集画像。移動中と新規ぼかしのプレビューでは表示領域の画素を参照します。座標は <code>floor((カーソル物理位置 − 画像の表示原点) / zoom)</code> で、外枠と透明領域を含む座標系です。</td></tr>
+      <tr><th scope="row">範囲と倍率</th><td>各方向±12 pxの最大25×25画素を、1画素あたり6×6物理pxに拡大。最大150×150 px。</td><td>各方向±5 pxの最大11×11画素。各画素を <code>max(6, round_even(10 × DPR))</code> 物理px角に拡大。DPRは物理px／Qt論理pxの比です。</td></tr>
+      <tr><th scope="row">縁の処理</th><td colspan="2">入力範囲を画像端で切り詰め、各軸で整数回複製する最近傍拡大です。画素の補間や画像端のパディングは行いません。選択セルの座標は、切り詰めたクロップの左上から再計算します。</td></tr>
+      <tr><th scope="row">照準</th><td colspan="2">対象セルのすぐ外側に1物理pxの輪郭と十字の短い目盛りを描きます。目盛りは幅1 px、輪郭を含めて外へ <code>max(2, floor(セル幅/2)) + 1</code> px。範囲外は切り詰めます。対象セルそのものは全画素を残します。</td></tr>
+      <tr><th scope="row">配置</th><td>原則としてカーソルの右下へ各軸32物理px離し、画面内に収めます。仮決定後は上下左右の組み合わせから確定バーとの重なり面積が最小の位置を選びます。</td><td>カーソルの右上を優先し、収まらなければ左、または下へ反転してから画面内に収めます。隙間は16論理px相当、内側の余白は8論理px相当です。</td></tr>
+      <tr><th scope="row">数値</th><td>選択矩形の幅×高さをバーに表示。</td><td>色空間、RGB10、HDR時の輝度Yを小数3桁、最後にX・Y座標を表示。拡大画像は合成後の浮動小数値から表示用scRGBへ変換し、整数表示は同じ画素を10ビットに量子化して求めます。</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>描画、ポーリング、待ち時間</h3>
+  <div class="table-scroll"><table>
+    <thead><tr><th scope="col">設定</th><th scope="col">間隔など</th><th scope="col">処理</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">表示先の監視</th><td>50 msの精密タイマー</td><td>キャンバス表示中にモニターハンドル・SDR白レベル・HDR有効フラグを照会し、変化があれば再描画を要求します。色設定の変更通知は使っていません。</td></tr>
+      <tr><th scope="row">画面と拡大鏡の再描画</th><td>描画要求をイベントループの次の機会に実行</td><td>マウス移動などで描画を予約し、予約済みなら重ねて予約しません。50 msタイマーの周期でカーソルを追跡する方式ではありません。</td></tr>
+      <tr><th scope="row">移動用プレビューの事前準備</th><td>対象へのホバー後90 ms、またはドラッグの押下時</td><td>ワーカーに現在のシーンと表示条件を渡します。キャンバス単位で準備は同時に1件。編集中に条件が変わった結果は表示に使いません。同じオブジェクトの連続移動では、背景と上下レイヤーが同じ準備済みデータを再利用できます。</td></tr>
+      <tr><th scope="row">編集状態の自動保存</th><td>変更が落ち着いてから650 ms</td><td>キャプチャの確定後はすぐ保存を開始。編集時は一回限りのタイマーを再始動し、切り替えや終了時は最新状態の保存を待ちます。</td></tr>
+      <tr><th scope="row">ツールバーの説明</th><td>ホバー後350 ms</td><td>同じボタン上にカーソルが留まっていれば説明を表示します。</td></tr>
+    </tbody>
+  </table></div>
+  <ul>
+    <li>範囲選択は原寸の通常・暗転・作業用RGBA16Floatバッファを再利用します。暗転は線形RGBに0.30を掛けて一度だけFP16化。各描画は暗転画像をコピーし、選択内部を通常値に差し戻し、2 pxの枠線と11×11 pxのハンドル、拡大鏡、バーを重ねます。バーは内容・状態・白レベルが同じ間はキャッシュし、UIの8ビット値を256要素のLUTで線形化します。ウィンドウの再取得後は画像のキャッシュを無効化します。</li>
+    <li>編集画面は合成結果と表示領域のサンプリング結果を再利用します。ズームは物理px／画像pxの比です。1倍以上を最近傍、縮小を双線形とし、補間はsRGBまたはPQの符号値で、表示領域に見える部分だけ行います。Fitは <code>max(0.01, min((幅−48)/画像幅, (高さ−48)/画像高, 1))</code>。手動指定は5～1600%、ホイールでは1イベントごとに1.2倍またはその逆数です。</li>
+    <li>矢印・矩形・テキスト・吹き出しの新規描画は、表示用の背景バッファを再利用し、表示領域内のプレビューマスクだけを描きます。テキストにはガイド枠を使い、吹き出しは新規入力ダイアログを開いている間も表示します。入力ダイアログは表示先の作業領域内で、吹き出しとの重なりが小さい位置を選びます。</li>
+    <li>移動と新規ぼかしは表示領域で合成を共有します。移動対象より下のレイヤーと上のレイヤーを準備して、移動中は対象を元の重なり順に差し込みます。上のぼかしに波及する範囲も更新します。ぼかしプレビューは表示倍率に合わせた半径を使い、移動対象より下の合成を一度ぼかして範囲ごとに切り出します。マウス解放時の座標を確定し、保存・コピーには原寸で再合成した画素を使います。</li>
+    <li>画像と拡大鏡の表示にはD3D11のFP16スワップチェーンを使います。DXGI色空間は <code>RGB_FULL_G10_NONE_P709</code>、flip discard、2バッファ、<code>Present(0, 0)</code>。合成画像や書き出しは表示バッファを読み戻しません。Qtの画像はUIや8ビットカバレッジマスクに利用します。</li>
+  </ul>
+  <p>0.4.3の4K合成画像による過去の計測では、範囲選択の描画呼び出しの中央値は86.10 msから9.88 ms、95パーセンタイルは167.14 msから13.51 msになりました。今回の編集プレビューとは測定対象が異なります。 <a href="#performance">今回の計測結果</a></p>
+
+  <h3>編集モデル・オブジェクト・色選択</h3>
+  <ul>
+    <li>原本は読み取り専用の <code>float32[h,w,3]</code>。キャプチャ元のSDR白は <code>float32[h,w]</code> または一つのスカラーです。ドキュメントはモード、順序付きのオブジェクト、外枠の幅と色を持ちます。モード切り替え時は原本から背景を再変換し、オブジェクトと外枠の0～255尺度の浮動小数符号値は維持します。モードが変わると同じ符号値でも色の見え方は変わります。</li>
+    <li>オブジェクトの座標の原点は外枠を除いた原本の左上です。合成はリストの先頭から順に行います。Qtのアンチエイリアス付き8ビットマスクを <code>α = mask / 255</code> とし、各画素の符号値を <code>out = old × (1−α) + (オブジェクトの色 / 255) × α</code> で合成します。作業用RGBはFP32です。</li>
+    <li>線端と結合は丸型。矢印の先端は線幅の4倍と14 pxの大きい方を長さとし、軸の左右に0.45 rad開きます。吹き出しは半径10 pxの角丸と、左から20・45 pxの位置を基準に下へ20 px伸びる尾を描きます。文字はYu Gothic UIでピクセルサイズ指定、折り返しあり。吹き出しとスタンプの文字は黒です。</li>
+    <li>スタンプは次の番号を既存スタンプの最大値＋1として、半径 <code>0.8 × 文字サイズ</code> の円を描きます。選択時の横ハンドルは通常右側で、右端に収まらなければ左側です。ドラッグ中は元の文字サイズに横移動量を向き付きで <code>÷0.8</code> して足し、丸めて8～180 pxに収めます。</li>
+    <li>ぼかしは指定矩形を半径の3倍だけ広げて周辺画素を読み、上下・左右に分離した幅 <code>2r+1</code> のボックス平均を3回適用します。端は端値で埋め、確定時の累積和はFP64、各パスの結果はFP32です。書き戻すのは原本内の指定矩形です。</li>
+    <li>合成領域は、原本と外枠、および各オブジェクトの描画範囲を収める矩形です。線幅、矢じり、吹き出しの尾も境界に含めます。外枠は原本の周囲に配置し、その上にもオブジェクトを描画できます。拡張した領域は透明で初期化し、カバレッジを使って合成した後に非プリマルチプライドRGBAとして出力します。拡張が不要なときはRGBを使います。</li>
+    <li>ヒット判定は描画順の逆方向で、画面換算の許容幅は6論理px相当です。文字とぼかしは矩形、他は局所カバレッジで判定します。ホバーでは選択を確定せず、クリック後の選択状態を維持します。Undoは最大50操作。スライダーや色面の1ドラッグ、オブジェクトの移動やスタンプの拡縮はそれぞれ1操作です。</li>
+    <li>線幅1～30、文字8～180、ぼかし半径1～60、外枠幅0～10をスライダーと数値入力で共有します。初期値はそれぞれ4、24、12、0。文字の初期位置は左上。右の調整パネルは250～380論理px、縦スクロール。色パネル2つは初期状態で閉じ、どちらかを開くと他方を閉じます。</li>
+  </ul>
+  <h4>パレットと白換算の輝度</h4>
+  <p>パレットは行順に <code>#FFFFFF #A4A4A4 #E80808 #199CF4 / #000000 #444444 #60C447 #FBDF1B</code>。HSVとHexは基準のsRGB色を編集します。SDRではsRGB符号値を採用。HDRでは基準色の線形sRGBに <var>Wview</var> を掛け、D65のXYZを経由してBT.2020の絶対RGBに変換し、PQで符号化します。両モードの基準色は同じ表示輝度・色度を狙います。</p>
+  <p>明るさスライダーの0～10000は <code>Jz / Jz_max</code> を1万倍した値です。JzAzBz（Safdar 2017）をFP64で扱い、基準色の <code>(az,bz)</code> を記憶してJzを動かします。色域を外れた場合は <code>(az,bz)</code> の両成分に同じ係数 <code>k ∈ [0,1]</code> を掛け、44回の二分探索で色域内の彩度に近づけます。色相角 <code>atan2(bz,az)</code> はこの縮小で維持されます。無彩色はRGB等値のまま明るさを求めます。</p>
+  <p>許容する線形RGBの上限はSDRが <var>Wview</var>、HDRが10,000 nits。<code>Jz_max</code> は各上限に対し <code>(Jz,0,0)</code> が色域内になる最大Jzを52回の二分探索で求めます。白換算表示は線形絶対RGBの最大成分 <code>m</code> を使う <code>Y(m,m,m)</code> で、Y係数の和が1なので <code>m</code> と等しくなります。</p>
+  <p class="refs"><a href="https://www.w3.org/TR/2026/WD-css-color-hdr-1-20261116/#jzazbz">W3C CSS Color HDR草案 · JzAzBz</a></p>
+
+  <h3>シリアライズと出力の互換性</h3>
+  <h4>編集プロジェクト</h4>
+  <p><code>.tycapture</code> はZIPです。ファイル名は <code>YYYY-MM-DD_HH-MM-SS-ffffff_&lt;UUIDの先頭12桁&gt;.tycapture</code> で、新しい順に文字列ソートできます。中身は次の3ファイルです。</p>
+  <div class="table-scroll"><table>
+    <thead><tr><th scope="col">名前</th><th scope="col">形式と内容</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>capture.npz</code></th><td>NumPyの圧縮NPZ。<code>original.npy</code> がFP32の線形scRGB、<code>white.npy</code> がキャプチャ時のSDR白。配列または0次元スカラーを格納します。生データは可逆圧縮で、更新時は圧縮済みペイロードを再利用します。</td></tr>
+      <tr><th scope="row"><code>edit.json</code></th><td>UTF-8 JSON。<code>version</code>（整数1）、<code>mode</code>（SDR/HDR）、<code>border</code>、<code>border_color</code>、<code>annotations</code>、<code>exported</code> を保存します。</td></tr>
+      <tr><th scope="row"><code>thumbnail.png</code></th><td>コピーと共通のSDR変換で合成した8ビットRGBまたはRGBAを、Lanczosで160×96 px以内に縮小したプレビューです。</td></tr>
+    </tbody>
+  </table></div>
+  <p>各オブジェクトは <code>kind</code>（arrow / rectangle / step / blur / text / callout）、<code>start</code>、<code>end</code>、<code>color</code>、<code>width</code>、<code>text</code>、<code>font_size</code>、<code>number</code>、<code>blur_radius</code>、<code>text_horizontal</code>（left / center / right）、<code>text_vertical</code>（top / center / bottom）を持ちます。ZIPは同じフォルダーの一時ファイルへ書いて置換します。Undo/Redoは同じ実行中に最新状態が一致する場合に再利用されます。ディスクへ保存するのは最新の編集状態です。</p>
+  <h4>PNG・AVIFのバイト列</h4>
+  <p>CICPは原色・伝達関数・行列係数・フルレンジの順で、SDRは <code>1/13/0/1</code>、HDRは <code>9/16/0/1</code> です。PNGでは <code>cICP</code> チャンク、AVIFではコンテナの <code>colr/nclx</code> に記録します。HDRのMaxCLLは画素を絶対スケールに戻したときのRGBの最大成分、MaxFALLは全画素のBT.2020輝度Yの平均です。両方とも最終出力の量子化済みPQ値からFP64で計算します。</p>
+  <p>量子化は <code>round_even(clip(e,0,1) × (2^b−1))</code> です。PNGはRGBがカラータイプ2、RGBAがタイプ6です。16ビット、非インターレース、ビッグエンディアンで、各行の先頭にフィルタ0を置きます。チャンク順は <code>IHDR → cICP → [cLLI] → IDAT → IEND</code>。IDATはzlibレベル6、チャンクCRCは種別＋データのCRC32です。<code>cLLI</code>はRGB成分から計算します。MaxCLL、MaxFALLの順に、各nits値を1万倍して丸めたビッグエンディアンの32ビット符号なし整数です。</p>
+  <p>AVIFはアルファを含む各チャンネルの量子化済み10ビット値を、いったん <code>q10/1023</code> として16ビットPNGへ書き、<code>avifenc</code> へ入力します。以下の可逆・フルレンジ設定で <code>0…1023</code> を再現し、HDRには保存するRGBの10ビット値から計算して丸めた <code>--clli MaxCLL,MaxFALL</code> を追加します。PNG・AVIFとも同じフォルダーに一時出力し、成功後に目的のファイルを置き換えます。</p>
+  <pre><code>avifenc --lossless --depth 10 --yuv 444 --range full --cicp &lt;1/13/0 または 9/16/0&gt;
+        [--clli &lt;整数MaxCLL,整数MaxFALL&gt;] --codec aom --speed 8 --jobs 4 input.png output.avif</code></pre>
+  <p class="refs"><a href="https://www.w3.org/TR/png-3/#cICP-chunk">W3C · PNG第3版のcICP／cLLI</a><a href="https://aomediacodec.github.io/av1-avif/index.html">AOMedia · AVIFの画像プロパティ</a><a href="https://trev16.hatenablog.com/entry/2026/02/14/204125">toruのブログ · HDRの静的メタデータ</a><a href="https://trev16.hatenablog.com/entry/2026/03/01/195838">toruのブログ · メタデータの格納と検証</a></p>
+  <h4>クリップボードへの変換</h4>
+  <p>SDRで編集中なら合成済みのsRGBを使います。HDRの場合はPQを復号して線形BT.709に戻し、上記のSDR正規化をRGBに適用します。既存プロジェクトのSDR白マップは外枠や拡張領域に対して画像端の値を延長します。8ビットに量子化したsRGBと、拡張領域がある場合はアルファを、Windows用の画像データとsRGBプロファイル付きPNGとして渡します。</p>
+</section>
+
+<section id="performance">
+  <h2>編集のパフォーマンス</h2>
+  <p><time datetime="2026-11-29">2026年11月29日</time>の更新で、マウスを動かすたびに撮影時の 4K 画像を変換し直し、全体を合成していた処理を見直しました。</p>
+  <ul>
+    <li>新しく描くときは、確定済みの背景を再利用します。</li>
+    <li>配置済みのオブジェクトを動かすときと、ぼかしを追加するときは、表示領域の解像度で共通のプレビューを作ります。重なり順を保ちながら、変わった範囲を更新します。</li>
+    <li>ドラッグを確定すると、撮影時の画像の解像度で合成します。</li>
+  </ul>
+  <h3>ドラッグ開始直後の動き</h3>
+  <p>ポインターをオブジェクトに重ねて約90 ms待つと、ワーカーが移動用の背景とレイヤーの準備を始めます。すぐにドラッグすると、まず、ポインターの動きに合わせて移動先の枠が動きます。準備ができた時点で、その位置のプレビューに切り替わります。</p>
+  <p>同じオブジェクトを続けて動かす場合、表示条件が一致していれば準備済みのデータを再利用します。ぼかしを追加するときは、準備済みのぼかし画像からドラッグした範囲を切り出します。</p>
+  <h3>4K画像での編集プレビューの計測</h3>
+  <div class="table-scroll"><table>
+    <caption>編集プレビューの処理時間</caption>
+    <thead><tr><th scope="col">測定対象</th><th scope="col">改善前</th><th scope="col">改善後</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">矢印・矩形の新規描画中</th><td>約475～705 ms</td><td>約5～6 ms</td></tr>
+      <tr><th scope="row">テキスト・吹き出しの新規描画中</th><td>約490～810 ms</td><td>約5～9 ms</td></tr>
+      <tr><th scope="row">配置済みテキスト・吹き出し・ぼかしの移動中</th><td>約420～1,010 ms</td><td>約7～22 ms</td></tr>
+      <tr><th scope="row">事前準備なしで移動を開始した直後</th><td>画面更新まで約0.1～0.2秒</td><td>最初の枠の描画処理は約16～17 ms</td></tr>
+    </tbody>
+  </table></div>
+  <p>3840×2160 px の合成画像を 1350×1000 px の編集領域に Fit で表示しました。ツールと SDR・HDR のモードごとに、改善前後で同じ軌跡を使いました。</p>
+  <ul>
+    <li><strong>準備後の描画</strong>は、処理1回あたりの中央値を計測しました。表の最初の3項目は、モードとツールごとの中央値の範囲です。</li>
+    <li><strong>事前準備なしで移動を始めた直後</strong>は、マウスのボタンを押して動かし、最初の描画処理が戻るまでを測りました。実際のプレビューに切り替わるまでに、別途、バックグラウンドで約0.1～0.2秒の準備がかかりました。</li>
+  </ul>
+  <p>表の計測範囲は、表示への転送や OS の合成、モニターへの出力より前の処理です。</p>
+  <h3>Windows実機での操作確認</h3>
+  <p>Windows の実機では、1688×1250 物理 px の編集領域で、ドラッグして矢印と矩形を新しく描く操作を確認しました。FP16 の表示転送を含む描画呼び出しの中央値は約8 msでした。</p>
+  <p>SDR・HDR の両モードで、テキストと吹き出しの新規描画、文字入力中の吹き出しの表示、テキスト・吹き出し・ぼかしの移動と確定も確認しました。</p>
+  <h3>公開版での背景再利用の計測</h3>
+  <p>公開版では、画像と表示条件が同じ間、背景を FP16 のまま再利用します。3840×2160 px の合成画像を同じ大きさの表示領域に表示し、ウォームアップ後に描画準備を30回計測しました。</p>
+  <ul>
+    <li>選択枠付きの再描画は、中央値が 83.85 ms から 8.90 ms になりました。</li>
+    <li>新しい矩形をドラッグして描く場合は、9.59 ms から 9.50 ms になりました。</li>
+  </ul>
+  <p>この計測は、GPU への転送や OS の合成より前の処理が対象です。</p>
+</section>
+
+<section id="checks">
+  <h2>照合用の数値とテスト</h2>
+  <p>色の実装は丸めまで含めて照合します。表の連続値は参照値または近似値、10ビットコードはフルレンジの整数です。</p>
+  <div class="table-scroll"><table>
+    <thead><tr><th scope="col">入力</th><th scope="col">期待結果</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">SDR、取得値 <code>S = (0, 1, 2)</code>、<code>Wcap = 160</code></th><td>相対線形 <code>(0, 0.5, 1)</code>。sRGB <code>(0, 0.73535698, 1)</code>。表示先が240 nitsなら表示用scRGBは <code>(0, 1.5, 3)</code>。</td></tr>
+      <tr><th scope="row">SDR、隣接2画素の中性scRGBが <code>1</code> と <code>2</code>、白マップが80と160 nits</th><td>両方のsRGB白が <code>1</code> になる。表示先の白を変えても出力の符号値は同じ。</td></tr>
+      <tr><th scope="row">HDR、無彩色scRGB <code>1.0 / 1.25 / 12.5</code></th><td>80 / 100 / 1000 nits。PQ連続値は約 <code>0.48585677 / 0.50807842 / 0.75182710</code>、10ビットでは <code>497 / 520 / 769</code>。</td></tr>
+      <tr><th scope="row">HDR、BT.2020のR成分だけが1000 nits</th><td>scRGBの近似値 <code>(20.75614, −1.55688, −0.22688)</code> をクリップせず変換。BT.2020線形は <code>(1000, 0, 0)</code> に戻る。</td></tr>
+      <tr><th scope="row">カラーピッカー、PQ10の <code>(768, 768, 768)</code></th><td>表示輝度 <code>990.014 nits</code>。丸め前のコードが <code>767.6</code> または <code>768.4</code> でも、表示コードが同じならYも同じ。</td></tr>
+      <tr><th scope="row">HDR保存、10ビット画素が <code>(768,768,768)</code> と <code>(768,0,0)</code> の2つ</th><td>MaxCLL ≈ 990.0144 nits、MaxFALL ≈ 625.0457 nits。AVIFの格納値は <code>990, 625</code>。</td></tr>
+      <tr><th scope="row">拡大鏡、画像左上の <code>(0,0)</code> を倍率6で指定</th><td>選択セルは拡大パッチの左上の6×6 px。照準を描いた後もセル内部の36画素はすべて原色を保持。</td></tr>
+    </tbody>
+  </table></div>
+  <h3>実装と照合するファイル</h3>
+  <div class="table-scroll"><table>
+    <thead><tr><th scope="col">対象</th><th scope="col">実装（<code>src/ty_screenshot/</code> 以下）</th><th scope="col">テスト（<code>tests/</code> 以下）</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">色変換・パレット</th><td><code>color.py</code>、<code>palette.py</code>、<code>colour_picker.py</code></td><td><code>test_color.py</code>、<code>test_palette.py</code></td></tr>
+      <tr><th scope="row">画面取得・範囲・拡大鏡</th><td><code>windows/capture.py</code>、<code>windows/monitor.py</code>、<code>windows/d3d.py</code>、<code>selection.py</code>、<code>selection_frame.py</code>、<code>magnifier.py</code></td><td><code>test_selection.py</code>、<code>test_selection_frame.py</code>、<code>test_window_targets.py</code></td></tr>
+      <tr><th scope="row">編集、UI、ピッカー</th><td><code>document.py</code>、<code>raster.py</code>、<code>canvas.py</code>、<code>viewport_edit.py</code>、<code>editor_ui.py</code>、<code>app.py</code></td><td><code>test_editing.py</code>、<code>test_interactions.py</code>、<code>test_hdr_annotations.py</code></td></tr>
+      <tr><th scope="row">保存、コピー、最近のキャプチャ</th><td><code>export.py</code>、<code>clipboard.py</code>、<code>recent.py</code></td><td><code>test_export.py</code>、<code>test_clipboard.py</code>、<code>test_recent.py</code></td></tr>
+    </tbody>
+  </table></div>
+  <p><code>--demo</code> でHDRの合成パターンを開けます。<code>--verify-capture --diagnostics-dir artifacts\capture-check</code> では最大1,000 nitsの合成パッチを短時間表示し、WGCで読み戻してからウィンドウを隠します。HDR・SDRの保存とコピーも照合します。<code>tools/benchmark_selection.py</code> はキャプチャ範囲の選択画面を対象とした計測です。 <a href="#performance">編集画面の計測条件と結果</a></p>
+</section>
+</main>
+<footer class="wrap"><a href="#top">ページの先頭へ</a> · TY Screenshot 1.0.0</footer>
+</body>
+</html>

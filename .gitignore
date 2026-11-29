@@ -1,0 +1,11 @@
+/.venv/
+/build/
+/dist/
+/artifacts/
+/tools/vendor/
+__pycache__/
+.pytest_cache/
+*.egg-info/
+*.py[cod]
+
+/.agents/skills/
