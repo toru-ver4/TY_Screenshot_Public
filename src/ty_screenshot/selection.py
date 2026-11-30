@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QWidget
 from .color import Mode, srgb_decode
 from .document import Document
 from .selection_frame import SelectionFrame
+from .theme import ACCENT, ACCENT_HOVER, ACCENT_PRESSED
 from .windows.d3d import Presenter
 from .windows.monitor import user32, visible_windows
 
@@ -183,7 +184,8 @@ class SelectionOverlay(QWidget):
             frame = self._frame_cache.compose(self.selection,self.position,self.refining,
                 self.handles() if self.refining and self.selection is not None else (),
                 magnify=self.refining and self.press is not None and self.handle is not None,
-                avoid=(bx,by,bx+bounds.width(),by+bounds.height()) if self.refining else None)
+                avoid=(bx,by,bx+bounds.width(),by+bounds.height()) if self.refining else None,
+                white=self.monitor_at(self.position).white_nits)
             text = (""
                     if self.refining else "クリックでウィンドウ／画面  ·  ドラッグで範囲選択  ·  Escで中止")
             if self.busy:
@@ -202,7 +204,7 @@ class SelectionOverlay(QWidget):
                 font = QFont("Yu Gothic UI")
                 font.setPixelSize(17)
                 p.setFont(font)
-                p.setPen(QColor("#e3faf4"))
+                p.setPen(QColor("#E3F5FF"))
                 if self.refining:
                     compact_text = "取得中…" if self.busy else text
                     p.drawText(QRect(12,0,max(0,monitor_rect.left()-bx-24),banner.height()),
@@ -221,16 +223,16 @@ class SelectionOverlay(QWidget):
                 primary = "capture" if self.refining else "monitor"
                 for name,rect,label,enabled in actions:
                     accent = name == primary and enabled
-                    fill = "#60cdff" if accent else "#34434d"
+                    fill = ACCENT if accent else "#34434d"
                     if hovered == name:
-                        fill = "#a4e2ff" if accent else "#4b5e6c"
+                        fill = ACCENT_HOVER if accent else "#4b5e6c"
                         if self._action_pressed == name:
-                            fill = "#409ac3" if accent else "#25343e"
+                            fill = ACCENT_PRESSED if accent else "#25343e"
                     local = rect.translated(-bounds.topLeft())
                     p.setPen(Qt.PenStyle.NoPen)
                     p.setBrush(QColor(fill))
                     p.drawRoundedRect(local,5,5)
-                    p.setPen(QColor("#10202a" if accent else "#e3faf4" if enabled else "#87959c"))
+                    p.setPen(QColor("#10202a" if accent else "#E3F5FF" if enabled else "#87959c"))
                     font.setPixelSize(15)
                     label_width = metrics.horizontalAdvance(label)
                     if label_width > local.width()-8:

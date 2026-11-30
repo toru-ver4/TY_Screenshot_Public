@@ -9,7 +9,7 @@ from pathlib import Path
 import sys
 import time
 
-from PySide6.QtCore import QAbstractNativeEventFilter, QObject, QStandardPaths, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QAbstractNativeEventFilter, QObject, QSettings, QStandardPaths, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QColor, QDesktopServices, QFont, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox,
     QFileDialog, QFrame, QHBoxLayout, QLabel, QMainWindow, QMenu, QMessageBox,
@@ -26,17 +26,20 @@ from .windows.monitor import monitors, user32
 from .colour_picker import hex_colour
 from .palette import preview_srgb
 from . import recent
+from .theme import ACCENT
+from .tool_settings import ToolSettings
 
-from .editor_ui import STYLE, build_editor_ui
+from .editor_ui import STYLE, TOOL_LABELS, build_editor_ui
 
 
+WINDOW_TITLE = f"TY Screenshot v{__version__}"
 
 def app_icon():
     image = QPixmap(64, 64)
     image.fill(Qt.GlobalColor.transparent)
     p = QPainter(image)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    p.setPen(QPen(QColor("#79e2c1"), 5))
+    p.setPen(QPen(QColor(ACCENT), 5))
     p.setBrush(QColor("#17232c"))
     p.drawRoundedRect(5, 11, 54, 44, 10, 10)
     p.drawEllipse(21, 23, 22, 22)
@@ -112,9 +115,9 @@ class Hotkeys(QAbstractNativeEventFilter):
 
 
 class Editor(QMainWindow):
-    def __init__(self):
+    def __init__(self, *, tool_settings=None):
         super().__init__()
-        self.setWindowTitle("TY Screenshot")
+        self.setWindowTitle(WINDOW_TITLE)
         self.setWindowIcon(app_icon())
         self.resize(1240, 820)
         self.setMinimumSize(850, 560)
@@ -140,10 +143,13 @@ class Editor(QMainWindow):
         self.recent_timer.setSingleShot(True)
         self.recent_timer.setInterval(650)
         self.recent_timer.timeout.connect(self.save_recent)
-        self.canvas = Canvas()
-        self.canvas.status.connect(self.statusBar().showMessage)
+        self.canvas = Canvas(tool_settings=tool_settings)
+        self.canvas_status = QLabel()
+        self.statusBar().addWidget(self.canvas_status, 1)
+        self.canvas.status.connect(self.canvas_status.setText)
         self.canvas.failed.connect(lambda message: self.error("HDR表示を開始できません", message))
         self.canvas.changed.connect(self.changed)
+        self.canvas.display_white_changed.connect(self.changed)
         self.canvas.selection_changed.connect(self.changed)
         build_editor_ui(self)
         self.tray = QSystemTrayIcon(app_icon(),self)
@@ -160,12 +166,12 @@ class Editor(QMainWindow):
         QApplication.instance().installNativeEventFilter(self.hotkeys)
         if not self.hotkeys.available:
             self.capture_button.setToolTip("新しいキャプチャ（Ctrl+Shift+F11 / Ctrl+N）")
-            self.statusBar().showMessage("PrintScreenが使用中です。Ctrl+Shift+F11 またはキャプチャボタンを使えます。")
+            self.canvas_status.setText("PrintScreenが使用中です。Ctrl+Shift+F11 またはキャプチャボタンを使えます。")
         else:
-            self.statusBar().showMessage("PrintScreenでキャプチャ  ·  範囲選択後にキャプチャボタンで確定")
+            self.canvas_status.setText("PrintScreenでキャプチャ  ·  範囲選択後にキャプチャボタンで確定")
         self.changed()
 
-    def spin(self,layout,label,minimum,maximum,value,callback):
+    def spin(self,layout,label,attr,minimum,maximum,value,callback,*,suffix=""):
         group = QWidget()
         group.setObjectName("parameterControl")
         column = QVBoxLayout(group)
@@ -177,6 +183,7 @@ class Editor(QMainWindow):
         widget = QSpinBox()
         widget.setRange(minimum,maximum)
         widget.setValue(value)
+        widget.setSuffix(suffix)
         # Hide arrow subcontrols in the stylesheet. Qt 6.12's NoButtons mode
         # with this style collapses the editable text rectangle to one pixel.
         widget.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -190,7 +197,6 @@ class Editor(QMainWindow):
         slider.valueChanged.connect(widget.setValue)
         widget.valueChanged.connect(slider.setValue)
         widget.valueChanged.connect(callback)
-        attr = {"線幅":"width", "文字":"font_size", "ぼかし":"blur_radius", "外枠":"border"}[label]
         slider.sliderPressed.connect(lambda:self.begin_parameter_edit(attr))
         slider.sliderReleased.connect(self.end_parameter_edit)
         widget.slider = slider
@@ -233,25 +239,33 @@ class Editor(QMainWindow):
             (self.sdr_button if doc.mode == Mode.SDR else self.hdr_button).setChecked(True)
         index = self.canvas.selected
         item = doc.annotations[index] if doc and index is not None and index < len(doc.annotations) else None
-        kinds={"arrow":"矢印","rectangle":"矩形","step":"ステップ番号","blur":"ぼかし","text":"テキスト","callout":"吹き出し"}
-        self.parameter_target.setText(f"選択中：{kinds.get(item.kind,item.kind)}" if item else "新しいオブジェクトの設定")
-        self.width_spin.setValue(round(item.width if item else self.canvas.line_width))
-        self.font_spin.setValue(item.font_size if item else self.canvas.font_size)
-        size_label = "スタンプサイズ" if (item and item.kind == "step") or (item is None and self.canvas.tool == "step") else "文字"
+        style = item if item else self.canvas.draft_annotation()
+        kind = style.kind
+        if item:
+            self.parameter_target.setText(f"選択中：{TOOL_LABELS.get(kind, kind)}")
+        elif kind == "select":
+            self.parameter_target.setText("描画ツールまたはオブジェクトを選択")
+        else:
+            self.parameter_target.setText(f"新規：{TOOL_LABELS.get(kind, kind)}")
+        self.annotation_controls.setEnabled(kind != "select")
+        self.opacity_spin.parentWidget().setVisible(kind not in ("select", "blur"))
+        self.opacity_spin.setValue(round(style.opacity*100))
+        self.width_spin.setValue(round(style.width))
+        self.font_spin.setValue(style.font_size)
+        size_label = "スタンプサイズ" if kind == "step" else "文字"
         self.font_spin.caption.setText(size_label)
         self.font_spin.setAccessibleName(size_label)
         self.font_spin.slider.setAccessibleName(f"{size_label}スライダー")
-        self.blur_spin.setValue(item.blur_radius if item else self.canvas.blur_radius)
+        self.blur_spin.setValue(style.blur_radius)
         for attr in ("text_horizontal","text_vertical"):
             combo=getattr(self,f"{attr}_combo")
-            target=item if item and item.kind in ("text","callout") else self.canvas
-            combo.setCurrentIndex(combo.findData(getattr(target,attr)))
+            combo.setCurrentIndex(combo.findData(getattr(style,attr)))
             combo.setEnabled(item is None or item.kind in ("text","callout"))
-        color = item.color if item else self.canvas.color
-        mode = doc.mode if doc else Mode.SDR
-        white = self.canvas._display[1] if self.canvas._display else 80.
+        color = style.color
+        mode = self.canvas.edit_mode
+        white = self.canvas.display_white
         self.color_button.setText(f"色  {hex_colour(preview_srgb(color,mode,white))}")
-        self.colour_panel.bind_colour(color,mode,white,(id(doc),index))
+        self.colour_panel.bind_colour(color,mode,white,(id(doc),index,kind))
         border_colour=doc.border_color if doc else (0,0,0)
         self.border_color_button.setText(f"枠の色  {hex_colour(preview_srgb(border_colour,mode,white))}")
         self.border_colour_panel.bind_colour(border_colour,mode,white,(id(doc),"border"))
@@ -262,7 +276,7 @@ class Editor(QMainWindow):
         self.properties.setVisible(bool(doc))
         self.undo_button.setEnabled(bool(doc and doc._undo))
         self.redo_button.setEnabled(bool(doc and doc._redo))
-        self.setWindowTitle(f"TY Screenshot{(' · '+str(doc.mode)) if doc else ''}{' *' if doc and doc.dirty else ''}")
+        self.setWindowTitle(f"{WINDOW_TITLE}{(' · '+str(doc.mode)) if doc else ''}{' *' if doc and doc.dirty else ''}")
         if doc and self.recent_path and recent.edit_state(doc) != self.recent_saved_state:
             self.recent_timer.start()
 
@@ -274,21 +288,30 @@ class Editor(QMainWindow):
     def set_mode(self, mode):
         if self.canvas.document:
             self.canvas.document.change_mode(mode)
+            if self.canvas._moving is not None:
+                self.canvas.stop_move()
             self.canvas.selected = None
             self.canvas.hovered = None
             self.canvas.invalidate()
             self.changed()
 
-    def update_selected(self, attr, value):
-        if self._syncing: return
-        doc,index = self.canvas.document,self.canvas.selected
-        if doc and index is not None:
-            item = doc.annotations[index]
-            if getattr(item,attr) != value:
-                self.parameter_checkpoint(doc,attr)
-                setattr(item,attr,value)
-                self.canvas.invalidate()
-                self.changed()
+    def update_annotation_setting(self, attr, value):
+        if self._syncing:
+            return
+        canvas = self.canvas
+        doc, index = canvas.document, canvas.selected
+        item = doc.annotations[index] if doc and index is not None else None
+        kind = item.kind if item else canvas.tool
+        if kind == "select":
+            return
+        canvas.tool_settings.remember(kind, attr, value, canvas.edit_mode)
+        if item is not None and getattr(item, attr) != value:
+            self.parameter_checkpoint(doc, attr)
+            setattr(item, attr, value)
+            canvas.invalidate()
+            self.changed()
+        elif attr == "color":
+            self.changed()
 
     def choose_color(self):
         expanded=self.color_button.isChecked()
@@ -302,35 +325,25 @@ class Editor(QMainWindow):
         self.colour_panel.setVisible(expanded)
 
     def annotation_colour_changed(self,codes):
-        if self._syncing:return
-        self.canvas.color=tuple(codes)
-        self.update_selected("color",self.canvas.color)
-        self.changed()
+        self.update_annotation_setting("color", tuple(float(channel) for channel in codes))
+
+    def opacity_changed(self, value):
+        self.update_annotation_setting("opacity", value/100)
 
     def width_changed(self, value):
-        if self._syncing: return
-        self.canvas.line_width = value
-        self.update_selected("width",value)
+        self.update_annotation_setting("width", value)
 
     def font_changed(self, value):
-        if self._syncing: return
-        self.canvas.font_size = value
-        self.update_selected("font_size",value)
+        self.update_annotation_setting("font_size", value)
 
     def horizontal_changed(self,value):
-        if not self._syncing:
-            self.canvas.text_horizontal=value
-            self.update_selected("text_horizontal",value)
+        self.update_annotation_setting("text_horizontal", value)
 
     def vertical_changed(self,value):
-        if not self._syncing:
-            self.canvas.text_vertical=value
-            self.update_selected("text_vertical",value)
+        self.update_annotation_setting("text_vertical", value)
 
     def blur_changed(self, value):
-        if self._syncing: return
-        self.canvas.blur_radius = value
-        self.update_selected("blur_radius",value)
+        self.update_annotation_setting("blur_radius", value)
 
     def border_changed(self, value):
         if self._syncing: return
@@ -379,6 +392,8 @@ class Editor(QMainWindow):
 
     def undo(self):
         if self.canvas.document and self.canvas.document.undo():
+            if self.canvas._moving is not None:
+                self.canvas.stop_move()
             self.canvas.selected = None
             self.canvas.hovered = None
             self.canvas.invalidate()
@@ -386,6 +401,8 @@ class Editor(QMainWindow):
 
     def redo(self):
         if self.canvas.document and self.canvas.document.redo():
+            if self.canvas._moving is not None:
+                self.canvas.stop_move()
             self.canvas.selected = None
             self.canvas.hovered = None
             self.canvas.invalidate()
@@ -664,7 +681,7 @@ class Editor(QMainWindow):
         if not Path(path).suffix:
             path += ".avif" if selected.startswith("AVIF") else ".png"
         self.last_folder = str(Path(path).parent)
-        pixels = render(doc)
+        pixels = self.canvas.rendered_edit() if doc is self.canvas.document else render(doc)
         revision,mode = doc.revision,doc.mode
         self.saving = True
         self.changed()
@@ -677,6 +694,7 @@ class Editor(QMainWindow):
         def failed(message):
             self.saving = False
             self.changed()
+            self.statusBar().clearMessage()
             self.error("画像を保存できませんでした",message)
         self.run_job(lambda:save_image(path,pixels,mode),finished,failed)
 
@@ -686,8 +704,9 @@ class Editor(QMainWindow):
             return
         try:
             from .clipboard import clipboard_mime
-            QApplication.clipboard().setMimeData(clipboard_mime(doc))
+            QApplication.clipboard().setMimeData(clipboard_mime(doc, encoded=self.canvas.rendered_edit()))
             self.statusBar().showMessage("注釈を合成したsRGB画像をコピーしました。",7000)
+            self.canvas.animate_copy()
         except Exception as error:
             logging.exception("Clipboard copy failed")
             self.error("画像をコピーできませんでした",str(error))
@@ -702,7 +721,7 @@ class Editor(QMainWindow):
             if self.flush_recent(self.finish_quit):
                 return
         if self.jobs:
-            self.statusBar().showMessage("処理が終わってから終了してください。")
+            self.statusBar().showMessage("処理が終わってから終了してください。",5000)
             self.restore()
             return
         if self.recent_path is None and self.canvas.document and self.canvas.document.dirty:
@@ -757,7 +776,9 @@ def main():
     application.setQuitOnLastWindowClosed(False)
     application.setStyle("Fusion")
     application.setStyleSheet(STYLE)
-    editor = Editor()
+    storage = QSettings(QSettings.Format.IniFormat, QSettings.Scope.UserScope, "TY Screenshot", "TY Screenshot")
+    application.aboutToQuit.connect(storage.sync)
+    editor = Editor(tool_settings=ToolSettings(storage))
     if args.smoke_test:
         smoke_document = demo_document()
         # Keep the displayed patch below 80 nits. Export the full-range demo separately.

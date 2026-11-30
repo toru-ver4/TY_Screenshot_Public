@@ -19,6 +19,12 @@ def tool_icon(kind,color="#ededed"):
         p.drawLine(4,19,20,5);p.drawLine(11,5,20,5);p.drawLine(20,5,20,14)
     elif kind=="rectangle":
         p.drawRoundedRect(QRectF(4,5,16,14),1.5,1.5)
+    elif kind=="highlighter":
+        fill = QColor(color)
+        fill.setAlpha(110)
+        p.setBrush(fill)
+        p.drawRoundedRect(QRectF(3.5,7,17,10),2,2)
+        p.drawLine(7,12,17,12)
     elif kind=="step":
         p.drawEllipse(QRectF(3.5,3.5,17,17));p.drawLine(10,9,12,7);p.drawLine(12,7,12,17)
     elif kind=="blur":

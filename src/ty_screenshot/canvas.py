@@ -1,45 +1,54 @@
 """Physical-pixel viewport with an FP16 scRGB swapchain hosted in a Qt widget."""
-from copy import copy, deepcopy
+from copy import copy
 from dataclasses import replace
 import logging
 
 import numpy as np
-from PySide6.QtCore import QPoint, QRect, Qt, QThreadPool, QTimer, Signal, Slot
+from PySide6.QtCore import QAbstractAnimation, QPoint, QRect, Qt, QThreadPool, QTimer, QVariantAnimation, Signal, Slot
 from PySide6.QtGui import QColor, QCursor, QFont, QFontMetrics, QImage, QPainter
 from PySide6.QtWidgets import QWidget, QInputDialog
 
-from .color import Mode, clipped_components, edit_to_display, quantize, pq_decode_nits, REC2020_XYZ, srgb_decode
-from .document import Annotation
+from .color import Mode, clipped_components, edit_to_display, pq_decode_nits, quantize, srgb_decode
 from .magnifier import magnified_patch, draw_reticle
-from .raster import (canvas_bounds, composite_stroke, hit_annotation, render,
+from .raster import (canvas_bounds, composite_stroke, hit_annotation, paint_highlight, render,
                      stroke_picker_patch, stroke_preview_mask)
-from .viewport_edit import ViewportEdit, ViewportImage, ViewportPreparation
+from .selection_frame import draw_outline
+from .theme import ACCENT_LINEAR
+from .tool_settings import ToolSettings
+from .viewport_edit import ViewportEdit, ViewportImage, ViewportPreparation, intersection
 from .windows.d3d import Presenter
 from .windows.monitor import monitor_for_window
 
 
 WORKSPACE_GRAY = .02518686  # linear sRGB for #2c2c2c
+BOX_HANDLES = ((-1, -1), (0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0))
 
 
 def pixel_readout(encoded, mode):
-    rgb = quantize(encoded,10)
-    name = "BT.2100 PQ" if mode == Mode.HDR else "sRGB"
-    lines = [f"{name}  /  10-bit",f"R {rgb[0]}    G {rgb[1]}    B {rgb[2]}"]
     if mode == Mode.HDR:
-        # Decode the same full-range codes shown above, in double precision.
-        pq = rgb.astype(np.float64) / 1023
-        luminance = float(pq_decode_nits(pq, dtype=np.float64) @ REC2020_XYZ[1])
-        lines.append(f"輝度 Y  {luminance:,.3f} nits")
-    return lines
+        name, linear_name = "BT.2100-PQ", "線形 BT.2020 RGB"
+        linear = pq_decode_nits(encoded) / 100
+    else:
+        name, linear_name = "sRGB", "線形 sRGB"
+        linear = srgb_decode(encoded)  # Assign 100 nits to SDR reference white for this readout.
+    r, g, b = quantize(encoded, 10)
+    lr, lg, lb = linear
+    return [
+        f"{name}  /  10-bit",
+        f"　R {r}    G {g}    B {b}",
+        f"{linear_name}  /  FP32  /  1.0 = 100 nits",
+        f"　R {lr:#.4g}    G {lg:#.4g}    B {lb:#.4g}",
+    ]
 
 
 class Canvas(QWidget):
     changed = Signal()
+    display_white_changed = Signal()
     selection_changed = Signal()
     status = Signal(str)
     failed = Signal(str)
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, *, tool_settings=None):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_NativeWindow)
         self.setAttribute(Qt.WidgetAttribute.WA_PaintOnScreen)
@@ -49,11 +58,7 @@ class Canvas(QWidget):
         self.document = None
         self.presenter = None
         self.tool = "select"
-        self.color = (255, 64, 64)
-        self.line_width = 4
-        self.font_size = 24
-        self.text_horizontal = "left"
-        self.text_vertical = "top"
+        self.tool_settings = tool_settings if tool_settings is not None else ToolSettings()
         self.pixel_picker = False
         self._viewport = None
         self._committed_frame = None
@@ -67,7 +72,6 @@ class Canvas(QWidget):
         self._hover_preparation.setInterval(90)
         self._hover_preparation.timeout.connect(self.prepare_hovered)
         self._base = None
-        self.blur_radius = 12
         self.zoom = 1.0  # physical screen pixels per image pixel
         self.fit = True
         self.pan = np.zeros(2)
@@ -79,12 +83,18 @@ class Canvas(QWidget):
         self._moving = None
         self._move_preview = None
         self._edit_transform = None
-        self._step_resize_direction = 0
+        self._resize_handle = None
         self._panning = None
         self._queued = False
         self._display = None
         self._fatal = False
         self._hdr_clipped = 0
+        self._copy_animation = QVariantAnimation(self)
+        self._copy_animation.setDuration(190)
+        self._copy_animation.setStartValue(1.0)
+        self._copy_animation.setKeyValueAt(.38, .96)
+        self._copy_animation.setEndValue(1.0)
+        self._copy_animation.valueChanged.connect(lambda _scale: self.schedule())
         self.display_timer = QTimer(self)
         self.display_timer.setTimerType(Qt.TimerType.PreciseTimer)
         self.display_timer.setInterval(50)
@@ -94,7 +104,23 @@ class Canvas(QWidget):
     def paintEngine(self):
         return None
 
+    @property
+    def edit_mode(self):
+        return self.document.mode if self.document else Mode.SDR
+
+    @property
+    def display_white(self):
+        return self._display[1] if self._display else 80.0
+
+    @property
+    def color(self):
+        return self.draft_annotation().color
+
+    def draft_annotation(self, point=(0, 0)):
+        return self.tool_settings.draft(self.tool, self.edit_mode, self.display_white, point)
+
     def set_document(self, document):
+        self._copy_animation.stop()
         self.document = document
         self._base = None
         self._hdr_clipped = clipped_components(document.original)
@@ -102,7 +128,7 @@ class Canvas(QWidget):
         self.hovered = None
         self.extra = None
         self._drag = self._moving = self._move_preview = self._edit_transform = self._panning = None
-        self._step_resize_direction = 0
+        self._resize_handle = None
         self.fit = True
         self.pan[:] = 0
         self.invalidate()
@@ -113,6 +139,8 @@ class Canvas(QWidget):
                 self.stop_move()
             self.selected = index
             self.selection_changed.emit()
+            if index is not None:
+                self._hover_preparation.start()
         self.schedule()
 
     def hit_test(self, point):
@@ -125,35 +153,66 @@ class Canvas(QWidget):
         return None
 
     def update_hover(self, point=None):
-        hovered = self.hit_test(point) if point is not None else None
+        handle = self.resize_handle_hit(point) if point is not None else None
+        hovered = self.selected if handle is not None else self.hit_test(point) if point is not None else None
         if self.hovered != hovered:
             self.hovered = hovered
-            if hovered is None:
+            if hovered is None and self.selected is None:
                 self._hover_preparation.stop()
             else:
                 self._hover_preparation.start()
             self.schedule()
-        self.setCursor(Qt.CursorShape.SizeHorCursor if point is not None and self.step_handle_hit(point) else
-                       Qt.CursorShape.SizeAllCursor if hovered is not None else
-                       Qt.CursorShape.ArrowCursor if self.tool == "select" else Qt.CursorShape.CrossCursor)
+        if isinstance(handle, tuple):
+            hx, hy = handle
+            if hx and hy:
+                cursor = Qt.CursorShape.SizeFDiagCursor if hx == hy else Qt.CursorShape.SizeBDiagCursor
+            else:
+                cursor = Qt.CursorShape.SizeHorCursor if hx else Qt.CursorShape.SizeVerCursor
+        elif hovered is not None:
+            cursor = Qt.CursorShape.SizeAllCursor
+        else:
+            cursor = Qt.CursorShape.ArrowCursor if self.tool == "select" else Qt.CursorShape.CrossCursor
+        self.setCursor(cursor)
         return hovered
 
-    def step_handle(self, annotation, zoom, origin):
-        center = origin + np.asarray(annotation.start)*zoom
-        distance = annotation.step_radius*zoom + (annotation.width/2)*zoom + 11*self.devicePixelRatioF()
-        direction = 1 if center[0]+distance+6 < self.physical_size()[0] else -1
-        return center + [distance*direction,0], direction
+    def resize_handles(self, annotation, zoom, origin):
+        if annotation.kind == "arrow":
+            return [(end, origin + np.asarray(getattr(annotation, end))*zoom) for end in ("start", "end")]
+        corners = origin + np.reshape(annotation.bounds, (2, 2))*zoom
+        center = (corners[0]+corners[1])*.5
+        ratio = self.devicePixelRatioF()
+        # Space the handles apart even for small objects or a zoomed-out view.
+        half_size = np.maximum((corners[1]-corners[0])*.5 + 3*ratio, 16*ratio)
+        return [(handle, center + half_size*handle) for handle in BOX_HANDLES]
 
-    def step_handle_hit(self, point):
-        if self.document is None or self.selected is None:
-            return 0
-        annotation = self.document.annotations[self.selected]
-        if annotation.kind != "step":
-            return 0
-        zoom,origin = self.transform()
-        handle,direction = self.step_handle(annotation,zoom,origin)
-        screen_point = origin+point*zoom
-        return direction if np.max(np.abs(handle-screen_point)) <= 7*self.devicePixelRatioF() else 0
+    def resize_handle_hit(self, point):
+        if self.document is None or self.selected is None or self.selected >= len(self.document.annotations):
+            return None
+        zoom, origin = self.transform()
+        screen = origin + point*zoom
+        handles = self.resize_handles(self.document.annotations[self.selected], zoom, origin)
+        distance, handle = min(((np.max(np.abs(pos-screen)), handle) for handle, pos in handles),
+                               key=lambda candidate: candidate[0])
+        return handle if distance <= 7*self.devicePixelRatioF() else None
+
+    def draw_edit_handles(self, frame, annotation, zoom, origin, white):
+        handles = self.resize_handles(annotation, zoom, origin)
+        points = np.rint([pos for _, pos in handles]).astype(int)
+        shadow = .02*white/80
+        if annotation.kind != "arrow":
+            left, top = points.min(axis=0)
+            right, bottom = points.max(axis=0)
+            draw_outline(frame, (left, top, right+1, bottom+1), 1, shadow)
+        accent = ACCENT_LINEAR*(white/80)
+        radius = max(2, round(4*self.devicePixelRatioF()))
+        h, w = frame.shape[:2]
+        for x, y in points:
+            l, t, r, b = max(0,x-radius), max(0,y-radius), min(w,x+radius+1), min(h,y+radius+1)
+            if r > l and b > t:
+                frame[t:b, l:r] = shadow
+            l, t, r, b = max(0,x-radius+1), max(0,y-radius+1), min(w,x+radius), min(h,y+radius)
+            if r > l and b > t:
+                frame[t:b, l:r] = accent
 
     def invalidate(self):
         self._rendered = None
@@ -169,11 +228,22 @@ class Canvas(QWidget):
             self._base = mode, self.document.base()
         return self._base[1]
 
+    def rendered_edit(self):
+        """Return the committed edit shared by the viewport, save, and copy."""
+        if self._rendered is None:
+            base = self.edit_base()
+            if self.document.annotations or self.document.border:
+                self._rendered = render(self.document, base=base)
+            else:
+                self._rendered = base
+            self._rendered.flags.writeable = False
+        return self._rendered
+
     def prepare_hovered(self):
-        if (self.isVisible() and self.document and self.hovered is not None
+        index = self.hovered if self.hovered is not None else self.selected
+        if (self.isVisible() and self.document and index is not None
                 and self._moving is None and self.extra is None
-                and self.hovered < len(self.document.annotations)):
-            index = self.hovered
+                and index < len(self.document.annotations)):
             self.prepare_viewport(index, self.document.annotations[index].blur_radius
                                   if self.document.annotations[index].kind == "blur" else None)
 
@@ -264,12 +334,20 @@ class Canvas(QWidget):
         if self.isVisible():
             try:
                 display = monitor_for_window(int(self.winId()))
-                key = (display.handle, display.white_nits, display.hdr)
-                if key != self._display:
-                    self._display = key
+                if self.set_display(display):
                     self.schedule()
             except Exception:
                 logging.exception("Display state query failed")
+
+    def set_display(self, display):
+        key = (display.handle, display.white_nits, display.hdr)
+        if key == self._display:
+            return False
+        white = self.display_white
+        self._display = key
+        if self.display_white != white:
+            self.display_white_changed.emit()
+        return True
 
     def draw(self):
         self._queued = False
@@ -280,8 +358,7 @@ class Canvas(QWidget):
             if self.presenter is None:
                 self.presenter = Presenter(int(self.winId()), w, h)
             if self._display is None:
-                display = monitor_for_window(int(self.winId()))
-                self._display = display.handle, display.white_nits, display.hdr
+                self.set_display(monitor_for_window(int(self.winId())))
             white = self._display[1]
             background = WORKSPACE_GRAY * white/80
             if self.document:
@@ -295,7 +372,7 @@ class Canvas(QWidget):
                     radius = layered.blur_radius if layered.kind == "blur" else None
                     renderer = self.prepare_viewport(index, radius)
                 if renderer is not None:
-                    rgba, encoded = renderer.draw(layered)
+                    rgba, encoded = renderer.draw(layered, read_pixels=self.pixel_picker)
                     frame = rgba[..., :3]
                     annotations = self.document.annotations
                     if moving:
@@ -305,14 +382,9 @@ class Canvas(QWidget):
                     origin = capture_origin + np.asarray(bounds[:2])*zoom
                 else:
                     preview = self.extra if self.extra and self.extra.kind in (
-                        "arrow", "rectangle", "text", "callout") else None
+                        "arrow", "rectangle", "highlighter", "text", "callout") else None
                     extra = None if preview or layered else self.extra
-                    if self._rendered is None or extra is not None:
-                        encoded = render(self.document, extra, base=self.edit_base())
-                        if extra is None:
-                            self._rendered = encoded
-                    else:
-                        encoded = self._rendered
+                    encoded = self.rendered_edit() if extra is None else render(self.document, extra, base=self.edit_base())
                     bounds = canvas_bounds(self.document, extra)
                     origin = capture_origin + np.asarray(bounds[:2])*zoom
                     ih, iw = encoded.shape[:2]
@@ -351,14 +423,8 @@ class Canvas(QWidget):
                     if index is None or index >= len(self.document.annotations):
                         continue
                     a = moving if moving and index == self.selected else self.document.annotations[index]
-                    if a.kind == "step" and index == self.selected:
-                        handle,_ = self.step_handle(a,zoom,capture_origin)
-                        x,y = np.rint(handle).astype(int)
-                        radius = round(5*self.devicePixelRatioF())
-                        left_h,top_h = max(0,x-radius),max(0,y-radius)
-                        right_h,bottom_h = min(w,x+radius+1),min(h,y+radius+1)
-                        if left_h < right_h and top_h < bottom_h:
-                            frame[top_h:bottom_h,left_h:right_h] = (0.03,white/80,white/80)
+                    if index == self.selected:
+                        self.draw_edit_handles(frame, a, zoom, capture_origin, white)
                         continue
                     x0, y0, x1, y1 = a.bounds
                     x0, y0 = np.rint(capture_origin + np.array([x0, y0])*zoom).astype(int)
@@ -366,8 +432,7 @@ class Canvas(QWidget):
                     for x, y in ((x0,y0),(x1,y0),(x0,y1),(x1,y1)):
                         l, t, r, d = max(0,x-4),max(0,y-4),min(w,x+5),min(h,y+5)
                         if l < r and t < d:
-                            frame[t:d,l:r] = ((0.03, white/80, white/80) if index == self.selected
-                                             else (.6*white/80,)*3)
+                            frame[t:d,l:r] = .6*white/80
                 self.status.emit(f"{iw} × {ih} px   ·   {zoom*100:.0f}%   ·   {self.document.mode}   ·   "
                                  f"表示先 SDR白 {white:g} nits" + ("" if self._display[2] else "   ·   表示先HDR無効")
                                  + (f"   ·   PQ範囲外 {self._hdr_clipped} 成分をクリップ" if self.document.mode == Mode.HDR and self._hdr_clipped else ""))
@@ -379,8 +444,11 @@ class Canvas(QWidget):
                                                (preview, bounds, preview_bounds))
                     else:
                         self.draw_pixel_picker(frame,encoded,zoom,origin,white)
-                if self.tool == "blur" and self.hovered is None and not self._moving and not self.extra:
-                    self.prepare_viewport(len(self.document.annotations), self.blur_radius)
+                if self.tool == "blur" and self.hovered is None and self.selected is None and not self._moving and not self.extra:
+                    radius = self.tool_settings.value("blur", "blur_radius", 12)
+                    self.prepare_viewport(len(self.document.annotations), radius)
+                if self._copy_animation.state() == QAbstractAnimation.State.Running:
+                    rgba = self.copy_feedback_frame(rgba, zoom, capture_origin, background)
             else:
                 key = (w, h, white)
                 if self._committed_frame is None or self._committed_frame[0] != key:
@@ -398,35 +466,71 @@ class Canvas(QWidget):
         self.pixel_picker = enabled
         self.schedule()
 
+    def animate_copy(self):
+        self._copy_animation.stop()
+        self._copy_animation.start()
+
+    def copy_feedback_frame(self, frame, zoom, origin, background):
+        scale = self._copy_animation.currentValue()
+        height, width = frame.shape[:2]
+        x0, y0, x1, y1 = canvas_bounds(self.document)
+        x, y = origin
+        image = (int(np.floor(x+x0*zoom)), int(np.floor(y+y0*zoom)),
+                 int(np.ceil(x+x1*zoom)), int(np.ceil(y+y1*zoom)))
+        visible = intersection(image, (0, 0, width, height))
+        if visible is None or scale >= 1:
+            return frame
+        left, top, right, bottom = visible
+        dw, dh = round((right-left)*scale), round((bottom-top)*scale)
+        if (dw, dh) == (right-left, bottom-top) or not dw or not dh:
+            return frame
+        # Treat each FP16 RGBA pixel as a single value when sampling the cached frame.
+        rows = top + ((np.arange(dh)+.5)*(bottom-top)/dh).astype(int)
+        cols = left + ((np.arange(dw)+.5)*(right-left)/dw).astype(int)
+        result = np.empty_like(frame)
+        packed = result.view(np.uint64)[..., 0]
+        packed.fill(np.array([background, background, background, 1], np.float16).view(np.uint64)[0])
+        x, y = (left+right-dw)//2, (top+bottom-dh)//2
+        packed[y:y+dh, x:x+dw] = frame.view(np.uint64)[rows[:, None], cols, 0]
+        return result
+
     def frame_key(self, size, zoom, capture_origin, white):
         return size, zoom, *capture_origin, white, self.document.mode
 
     def draw_stroke_preview(self, frame, annotation, zoom, origin, white, viewport):
         h, w = frame.shape[:2]
         text_guide = annotation.kind == "text"
-        shape = replace(annotation, kind="rectangle", width=1.5/zoom) if text_guide else annotation
+        shape = replace(annotation, kind="rectangle", width=1.5/zoom, opacity=1) if text_guide else annotation
+        if shape.opacity == 0:
+            return
         clipped = stroke_preview_mask(shape, zoom, origin, (w, h))
         if clipped is None:
             return
-        left, top, mask = clipped
+        left, top, mask, colour_mask = clipped
         region = frame[top:top+mask.shape[0], left:left+mask.shape[1]]
         if text_guide:
             # The text box outline is a guide and has no pixels in the saved image.
             yy, xx = np.nonzero(mask)
             alpha = mask[yy, xx, None]
-            color = np.array([.03, .8, .8], np.float32)*(white/80)
+            color = ACCENT_LINEAR * (white/80)
             region[yy, xx] = region[yy, xx]*(1-alpha) + color*alpha
             return
 
         color = np.asarray(annotation.color, np.float32)/255
+        if annotation.kind == "highlighter":
+            self.draw_highlight_preview(region, left, top, mask, color, white, viewport)
+            return
         opaque = mask == 1
         # Fully covered pixels all share the same color, even for a large filled callout.
         solid = edit_to_display(color, self.document.mode, white).astype(frame.dtype)
+        if colour_mask is not None:
+            opaque &= colour_mask == 1
         np.copyto(region, solid, where=opaque[..., None])
         yy, xx = np.nonzero((mask > 0) & ~opaque)
         if not yy.size:
             return
         stroke = mask[yy, xx]
+        ink = None if colour_mask is None else colour_mask[yy, xx]
         yy, xx = yy+top, xx+left
         base_rgb = np.zeros((stroke.size, 3), np.float32)
         base_alpha = np.zeros_like(stroke)
@@ -436,9 +540,42 @@ class Canvas(QWidget):
             py, px = yy[valid]-y, xx[valid]-x
             base_rgb[valid] = rgb[py, px]
             base_alpha[valid] = 1 if opacity is None else opacity[py, px]
-        rgb, alpha = composite_stroke(base_rgb, base_alpha, color, stroke)
+        rgb, alpha = composite_stroke(base_rgb, base_alpha, color, stroke, ink)
         displayed = edit_to_display(rgb, self.document.mode, white)
         frame[yy, xx] = displayed*alpha[:, None] + (WORKSPACE_GRAY*white/80)*(1-alpha[:, None])
+
+    def draw_highlight_preview(self, region, left, top, mask, color, white, viewport):
+        mode = self.edit_mode
+        background = WORKSPACE_GRAY*white/80
+        solid = edit_to_display(color, mode, white)
+        region[:] = background + (solid-background)*mask[..., None]
+        if viewport is None:
+            return
+        x, y = viewport.left, viewport.top
+        h, w = viewport.rgb.shape[:2]
+        height, width = mask.shape
+        overlap = intersection((left, top, left+width, top+height), (x, y, x+w, y+h))
+        if overlap is None:
+            return
+        l, t, r, b = overlap
+        source = (slice(t-y, b-y), slice(l-x, r-x))
+        target = (slice(t-top, b-top), slice(l-left, r-left))
+        base = viewport.rgb[source]
+        coverage = mask[target]
+        if viewport.coverage is None:
+            rgb = base.copy()
+            paint_highlight(rgb, color, coverage, mode)
+            region[target] = edit_to_display(rgb, mode, white)
+        else:
+            pixels = np.empty((*coverage.shape, 4), np.float32)
+            alpha = pixels[..., 3:]
+            alpha[..., 0] = viewport.coverage[source]
+            rgb = pixels[..., :3]
+            rgb[:] = base*alpha
+            paint_highlight(pixels, color, coverage, mode)
+            np.divide(rgb, alpha, out=rgb, where=alpha > 0)
+            displayed = edit_to_display(rgb, mode, white)
+            region[target] = displayed*alpha + background*(1-alpha)
 
     def draw_pixel_picker(self,frame,encoded,zoom,origin,white,draft=None,*,view_size=None):
         cursor = self.mapFromGlobal(QCursor.pos())
@@ -465,7 +602,7 @@ class Canvas(QWidget):
             if not (left <= x < right and top <= y < bottom):
                 return
             l,t,r,b = max(left,x-5),max(top,y-5),min(right,x+6),min(bottom,y+6)
-            sample = stroke_picker_patch(encoded, base_bounds[:2], annotation, (l,t,r,b))
+            sample = stroke_picker_patch(encoded, base_bounds[:2], annotation, (l,t,r,b), self.document.mode)
             if encoded.shape[2] == 3 and bounds == base_bounds:
                 sample = sample[..., :3]
             px, py = x-l, y-t
@@ -478,7 +615,7 @@ class Canvas(QWidget):
         lines = pixel_readout(pixel[:3],self.document.mode)
         if pixel.size == 4:
             lines.append(f"不透明度 {pixel[3]:.1%}")
-        lines.append(f"X {x}    Y {y}")
+        lines.append(f"座標：X: {x}    Y: {y}")
         font = QFont("Yu Gothic UI")
         font.setPixelSize(round(13*ratio))
         metrics = QFontMetrics(font)
@@ -491,7 +628,7 @@ class Canvas(QWidget):
             alpha = patch[...,3:]
             displayed = displayed*alpha + (WORKSPACE_GRAY*white/80)*(1-alpha)
         patch = displayed
-        draw_reticle(patch,cell_x,cell_y,scale,np.array([.02,.8,.65])*white/80)
+        draw_reticle(patch,cell_x,cell_y,scale,ACCENT_LINEAR*(white/80))
         patch_h,patch_w = patch.shape[:2]
         height = patch_h+len(lines)*metrics.lineSpacing()+3*padding
         width = max(patch_w,*(metrics.horizontalAdvance(line) for line in lines))+2*padding
@@ -525,6 +662,14 @@ class Canvas(QWidget):
     def showEvent(self, event):
         self.schedule()
 
+    def begin_transform(self, point, handle=None):
+        self._edit_transform = self.transform()
+        self._moving = replace(self.document.annotations[self.selected])
+        self._drag = point
+        self._resize_handle = handle
+        radius = self._moving.blur_radius if self._moving.kind == "blur" else None
+        self.prepare_viewport(self.selected, radius)
+
     def mousePressEvent(self, event):
         if not self.document or self._edit_transform is not None or self._panning is not None:
             return
@@ -535,43 +680,34 @@ class Canvas(QWidget):
         if event.button() != Qt.MouseButton.LeftButton:
             return
         point = self.point(event)
-        direction = self.step_handle_hit(point)
-        if direction:
-            self._edit_transform = self.transform()
-            self._step_resize_direction = direction
-            self._moving = deepcopy(self.document.annotations[self.selected])
-            self._drag = point
-            self.prepare_viewport(self.selected, None)
+        handle = self.resize_handle_hit(point)
+        if handle is not None:
+            self.begin_transform(point, handle)
             return
         target = self.update_hover(point)
         if target is not None or self.tool == "select":
             self.select(target)
             if target is not None:
-                self._edit_transform = self.transform()
-                self._moving = deepcopy(self.document.annotations[target])
-                self._drag = point
-                self.prepare_viewport(target, self._moving.blur_radius if self._moving.kind == "blur" else None)
+                self.begin_transform(point)
             return
         self.select(None)
         w, h = self.document.size
         if self.tool == "blur" and not (0 <= point[0] < w and 0 <= point[1] < h):
             return
         self._drag = point
+        annotation = self.draft_annotation(tuple(point))
         if self.tool == "step":
-            number = max((a.number for a in self.document.annotations if a.kind == "step"), default=0)+1
-            self.document.add(Annotation("step", tuple(point), tuple(point), self.color,
-                                         self.line_width, font_size=self.font_size, number=number))
+            annotation.number = max((a.number for a in self.document.annotations if a.kind == "step"), default=0)+1
+            self.document.add(annotation)
             self._drag = None
             self.invalidate()
             self.select(len(self.document.annotations)-1)
             self.changed.emit()
             return
-        self.extra = Annotation(self.tool, tuple(point), tuple(point), self.color,
-                                self.line_width, font_size=self.font_size, blur_radius=self.blur_radius,
-                                text_horizontal=self.text_horizontal, text_vertical=self.text_vertical)
+        self.extra = annotation
         self._edit_transform = self.transform()
         if self.tool == "blur":
-            self.prepare_viewport(len(self.document.annotations), self.blur_radius)
+            self.prepare_viewport(len(self.document.annotations), annotation.blur_radius)
 
     def mouseMoveEvent(self, event):
         if self.pixel_picker:
@@ -586,11 +722,10 @@ class Canvas(QWidget):
             self.extra.end = tuple(self.point(event))
             self.schedule()
         elif self._moving is not None:
-            a = deepcopy(self._moving)
+            a = replace(self._moving)
             delta = self.point(event)-self._drag
-            if self._step_resize_direction:
-                size = a.font_size + self._step_resize_direction*delta[0]/.8
-                a.font_size = max(8,min(180,round(size)))
+            if self._resize_handle is not None:
+                a.resize(self._resize_handle, *delta)
             else:
                 a.move(*delta)
             self._move_preview = a
@@ -605,7 +740,7 @@ class Canvas(QWidget):
 
     def stop_move(self):
         self._moving = self._move_preview = self._drag = self._edit_transform = None
-        self._step_resize_direction = 0
+        self._resize_handle = None
 
     def prompt_callout(self, annotation):
         dialog = QInputDialog(self)
@@ -654,6 +789,8 @@ class Canvas(QWidget):
                 prepared = self._viewport_edit
                 self.document.checkpoint()
                 self.document.annotations[self.selected] = final
+                if final.font_size != original.font_size:
+                    self.tool_settings.remember(final.kind, "font_size", final.font_size)
                 self.invalidate()
                 if prepared is not None and prepared[0][-2] == self.selected:
                     # Only this layer moved. Its prepared surroundings are still valid.
@@ -680,7 +817,9 @@ class Canvas(QWidget):
                 if auto_size:
                     a.end = (a.start[0]+max(180, a.font_size*len(text)*.65), a.start[1]+a.font_size*3)
             self.extra = None
-            if np.linalg.norm(np.array(a.end)-a.start) >= 2:
+            x0, y0, x1, y1 = a.bounds
+            has_area = x1 > x0 and y1 > y0
+            if np.linalg.norm(np.array(a.end)-a.start) >= 2 and (a.kind != "highlighter" or has_area):
                 self.document.add(a)
                 self.changed.emit()
             self.invalidate()
@@ -734,6 +873,7 @@ class Canvas(QWidget):
             super().keyPressEvent(event)
 
     def shutdown(self):
+        self._copy_animation.stop()
         self._viewport_closed = True
         self._hover_preparation.stop()
         self._viewport_edit = None

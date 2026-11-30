@@ -1,3 +1,4 @@
+import json
 import os
 from zipfile import ZipFile
 
@@ -68,3 +69,18 @@ def test_failed_replacement_leaves_last_project_readable(tmp_path,monkeypatch):
         recent.write_project(path,doc,recent.edit_state(doc),reuse_original=True)
     assert path.read_bytes() == previous
     assert list(tmp_path.iterdir()) == [path]
+
+
+def test_history_reads_old_annotation_opacity_and_persists_highlights(tmp_path):
+    path = recent.new_project_path(tmp_path)
+    doc = Document(np.zeros((30, 40, 3), np.float32))
+    doc.add(Annotation("rectangle", (4, 5), (18, 20)))
+    legacy = json.loads(recent.edit_state(doc))
+    del legacy["annotations"][0]["opacity"]
+    recent.write_project(path, doc, json.dumps(legacy), reuse_original=False)
+    loaded = recent.read_project(path)
+    assert loaded.annotations[0].opacity == 1
+
+    loaded.add(Annotation("highlighter", (5, 6), (25, 20), opacity=.37))
+    recent.write_project(path, loaded, recent.edit_state(loaded), reuse_original=True)
+    assert recent.read_project(path).annotations == loaded.annotations

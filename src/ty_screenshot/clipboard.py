@@ -7,8 +7,9 @@ from .color import Mode, capture_to_edit, edit_to_display, quantize
 from .raster import canvas_bounds, render
 
 
-def composite_srgb(document):
-    encoded=render(document)
+def composite_srgb(document, *, encoded=None):
+    if encoded is None:
+        encoded=render(document)
     if document.mode==Mode.SDR:
         return encoded
     # Match the existing SDR conversion's reference white. Convert the composed
@@ -24,8 +25,8 @@ def composite_srgb(document):
     return rgb
 
 
-def clipboard_image(document):
-    pixels=np.ascontiguousarray(quantize(composite_srgb(document),8))
+def clipboard_image(document, *, encoded=None):
+    pixels=np.ascontiguousarray(quantize(composite_srgb(document, encoded=encoded),8))
     h,w,channels=pixels.shape
     fmt=QImage.Format.Format_RGBA8888 if channels == 4 else QImage.Format.Format_RGB888
     image=QImage(pixels.data,w,h,w*channels,fmt).copy()
@@ -33,8 +34,8 @@ def clipboard_image(document):
     return image
 
 
-def clipboard_mime(document):
-    image=clipboard_image(document)
+def clipboard_mime(document, *, encoded=None):
+    image=clipboard_image(document, encoded=encoded)
     # Native bitmap data covers Paint/Office/etc.; PNG covers apps requesting an
     # encoded image. Both are SDR and include the exact same flattened edit.
     payload=QByteArray()

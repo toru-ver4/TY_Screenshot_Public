@@ -7,7 +7,9 @@ import numpy as np
 
 from .color import Mode, capture_to_edit
 
-Tool = Literal["select", "arrow", "rectangle", "step", "blur", "text", "callout"]
+Tool = Literal["select", "arrow", "rectangle", "highlighter", "step", "blur", "text", "callout"]
+DEFAULT_ANNOTATION_COLOR = (255, 64, 64)
+DEFAULT_HIGHLIGHTER_OPACITY = .25
 
 
 @dataclass
@@ -15,7 +17,7 @@ class Annotation:
     kind: Tool
     start: tuple[float, float]
     end: tuple[float, float]
-    color: tuple[float, float, float] = (255, 64, 64)
+    color: tuple[float, float, float] = DEFAULT_ANNOTATION_COLOR
     width: float = 4.0
     text: str = ""
     font_size: int = 24
@@ -23,6 +25,7 @@ class Annotation:
     blur_radius: int = 12
     text_horizontal: str = "left"
     text_vertical: str = "top"
+    opacity: float = 1.0
 
     @property
     def step_radius(self):
@@ -40,6 +43,35 @@ class Annotation:
     def move(self, dx, dy):
         self.start = self.start[0] + dx, self.start[1] + dy
         self.end = self.end[0] + dx, self.end[1] + dy
+
+    def resize(self, handle, dx, dy):
+        if dx == dy == 0:
+            return
+        if self.kind == "arrow":
+            x, y = self.start if handle == "start" else self.end
+            if handle == "start":
+                self.start = x+dx, y+dy
+            else:
+                self.end = x+dx, y+dy
+            return
+
+        hx, hy = handle
+        if self.kind == "step":
+            radial = (hx*dx + hy*dy)/(hx*hx + hy*hy)
+            self.font_size = max(8, min(180, round(self.font_size + radial/.8)))
+            return
+
+        x0, y0, x1, y1 = self.bounds
+        min_width, min_height = min(2, x1-x0), min(2, y1-y0)
+        if hx < 0:
+            x0 = min(x0+dx, x1-min_width)
+        elif hx > 0:
+            x1 = max(x1+dx, x0+min_width)
+        if hy < 0:
+            y0 = min(y0+dy, y1-min_height)
+        elif hy > 0:
+            y1 = max(y1+dy, y0+min_height)
+        self.start, self.end = (x0, y0), (x1, y1)
 
 
 @dataclass

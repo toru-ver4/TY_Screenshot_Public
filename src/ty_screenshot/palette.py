@@ -1,4 +1,4 @@
-"""Absolute D65 colour selection and hue-preserving Jzazbz lightness adjustment.
+"""Absolute D65 colour selection and hue-preserving Jzazbz brightness adjustment.
 
 Safdar 2017 equations; absolute XYZ is in cd/m² (no implicit 203-nit scale).
 Reference: https://www.w3.org/TR/2026/WD-css-color-hdr-1-20261008/#jzazbz
@@ -19,6 +19,8 @@ _LMS = np.array([[.41478972,.579999,.0146480],
                  [-.2015100,1.120649,.0531008],[-.0166008,.264800,.6684799]])
 _OPP = np.array([[.5,.5,0],[3.524,-4.066708,.542708],[.199076,1.096799,-1.295875]])
 _LMS_INV, _OPP_INV = np.linalg.inv(_LMS), np.linalg.inv(_OPP)
+_INV_709, _INV_2020 = np.linalg.inv(REC709_XYZ), np.linalg.inv(REC2020_XYZ)
+_PALETTE_TO_2020 = _INV_2020 @ REC709_XYZ
 _D, _D0 = -.56, 1.6295499532821566e-11
 
 
@@ -76,15 +78,26 @@ def encode_colour(rgb, mode, white_nits):
     return tuple(255*np.where(v<=.0031308,12.92*v,1.055*v**(1/2.4)-.055))
 
 
+def _palette_rgb(codes, mode, white_nits):
+    rgb = decode_colour(codes, Mode.SDR, white_nits)
+    return np.clip(rgb @ _PALETTE_TO_2020.T, 0, 10000) if mode == Mode.HDR else rgb
+
+
+@lru_cache(maxsize=16)
+def default_hdr_colour(codes, white_nits):
+    """Encode an sRGB palette colour at the display's SDR white level."""
+    return encode_colour(_palette_rgb(codes, Mode.HDR, white_nits), Mode.HDR, white_nits)
+
+
 def preview_srgb(codes, mode, white_nits):
     """SDR-only UI representation; the actual preview uses an FP16 swapchain."""
-    rgb = decode_colour(codes,mode,white_nits) @ _matrix(mode).T @ np.linalg.inv(REC709_XYZ).T
+    rgb = decode_colour(codes,mode,white_nits) @ _matrix(mode).T @ _INV_709.T
     return np.clip(encode_colour(np.clip(rgb,0,white_nits),Mode.SDR,white_nits),0,255)
 
 
 @lru_cache(maxsize=16)
 def max_lightness(mode, white_nits):
-    inverse = np.linalg.inv(_matrix(mode))
+    inverse = _INV_2020 if mode == Mode.HDR else _INV_709
     limit = 10000 if mode == Mode.HDR else white_nits
     low, high = 0., 1.1
     for _ in range(52):
@@ -103,7 +116,7 @@ class ColourChoice:
             raise ValueError("SDR白レベルが不正です。")
         self.mode, self.white_nits = Mode(mode), float(white_nits)
         self.matrix = _matrix(mode)
-        self.inverse = np.linalg.inv(self.matrix)
+        self.inverse = _INV_2020 if mode == Mode.HDR else _INV_709
         self.limit = 10000 if mode == Mode.HDR else white_nits
         self.codes = tuple(codes)  # Opening and accepting must not quantize old colours.
         self.rgb = decode_colour(codes,mode,white_nits)
@@ -118,8 +131,7 @@ class ColourChoice:
         self.gamut_reduced = False
 
     def set_srgb(self, codes):
-        xyz = decode_colour(codes,Mode.SDR,self.white_nits) @ REC709_XYZ.T
-        self.rgb = np.clip(xyz @ self.inverse.T,0,self.limit)
+        self.rgb = _palette_rgb(codes, self.mode, self.white_nits)
         self.codes = encode_colour(self.rgb,self.mode,self.white_nits)
         self._anchor()
         self.base_codes = np.array(codes,dtype=np.float64)

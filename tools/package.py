@@ -46,7 +46,7 @@ AVIF_NOTICES = {
 }
 DIST_LICENSES = {"nuitka", "numpy", "pillow", "typing_extensions"}
 RELEASE_DOCS = ("README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "AGENTS.md", "skills-lock.json")
-PUBLIC_FILES = (*RELEASE_DOCS, ".gitignore", "pyproject.toml", "requirements-build.txt", "run.py")
+PUBLIC_FILES = (*RELEASE_DOCS, ".gitignore", ".python-version", "pyproject.toml", "uv.lock", "run.py")
 PUBLIC_DOCS = ("BUILD.md", "manual.html", "manual-assets/editor-hdr.png")
 RELEASE_NAME = f"TY_Screenshot_{__version__}"
 QT_SOURCE_NAME = f"{RELEASE_NAME}_Qt_sources.zip"

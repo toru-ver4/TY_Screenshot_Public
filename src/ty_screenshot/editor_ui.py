@@ -8,6 +8,14 @@ from PySide6.QtWidgets import (QButtonGroup, QComboBox, QFrame, QHBoxLayout, QLa
 from .color import Mode
 from .icons import tool_icon
 from .colour_picker import ColourPanel
+from .theme import ACCENT, ACCENT_HOVER
+
+DRAW_TOOLS = (
+    ("select", "選択・移動", "V"), ("arrow", "矢印", "A"), ("rectangle", "矩形", "R"),
+    ("highlighter", "蛍光ペン", "F"), ("step", "番号スタンプ", "N"), ("blur", "ぼかし", "B"),
+    ("text", "テキスト", "T"), ("callout", "吹き出し", "C"),
+)
+TOOL_LABELS = {kind: label for kind, label, _ in DRAW_TOOLS}
 
 STYLE="""
 QWidget { background:#202020; color:#f0f0f0; font-family:'Yu Gothic UI'; font-size:13px; }
@@ -24,11 +32,11 @@ QFrame#colourSection { background:#303030; border:1px solid #454545; border-radi
 QWidget#colourPanel,QToolButton#colourControl { background:transparent; }
 QToolButton#colourControl { border:1px solid transparent; border-radius:4px; text-align:left; padding:5px 8px; }
 QToolButton#colourControl:hover { background:#3b3b3b; }
-QToolButton#colourControl:focus { border-color:#60cdff; }
+QToolButton#colourControl:focus { border-color:@accent; }
 QToolButton#recentToggle { background:#303030; border:1px solid #454545; border-radius:5px; padding:4px 10px; }
 QToolButton#recentToggle:hover { background:#3b3b3b; }
 QToolButton#recentToggle:pressed,QToolButton#recentToggle:checked { background:#414141; }
-QToolButton#recentToggle:focus { border-color:#60cdff; }
+QToolButton#recentToggle:focus { border-color:@accent; }
 QSplitter::handle { background:#363636; }
 QScrollArea { border:0; background:#252525; }
 QLabel#empty { background:#2c2c2c; color:#f0f0f0; font-size:15px; }
@@ -37,7 +45,7 @@ QPushButton,QToolButton { background:transparent; border:1px solid transparent; 
 QToolButton { padding:4px; }
 QPushButton:hover,QToolButton:hover { background:#383838; }
 QPushButton:pressed,QToolButton:pressed { background:#414141; }
-QPushButton:checked,QToolButton:checked { background:#383838; border-bottom:2px solid #60cdff; }
+QPushButton:checked,QToolButton:checked { background:#383838; border-bottom:2px solid @accent; }
 QPushButton#newCapture { background:#303030; border:1px solid #393939; padding:5px 13px; font-size:15px; }
 QPushButton#newCapture:hover { background:#3b3b3b; }
 QPushButton:disabled,QToolButton:disabled { color:#767676; }
@@ -46,16 +54,16 @@ QFrame#properties QComboBox,QFrame#properties QSpinBox,QFrame#properties QLineEd
 QSpinBox { min-width:45px; }
 QSpinBox::up-button,QSpinBox::down-button { width:0px; }
 QSlider::groove:horizontal { background:#494949; height:4px; border-radius:2px; }
-QSlider::sub-page:horizontal { background:#60cdff; border-radius:2px; }
-QSlider::handle:horizontal { background:#60cdff; border:3px solid #303030; width:12px; margin:-7px 0; border-radius:9px; }
-QSlider::handle:horizontal:hover { background:#a4e2ff; }
+QSlider::sub-page:horizontal { background:@accent; border-radius:2px; }
+QSlider::handle:horizontal { background:@accent; border:3px solid #303030; width:12px; margin:-7px 0; border-radius:9px; }
+QSlider::handle:horizontal:hover { background:@accentHover; }
 QFrame#modeGroup { background:#292929; border:1px solid #3c3c3c; border-radius:5px; }
 QStatusBar { background:#252525; color:#b5b5b5; font-size:12px; }
 QMenu { background:#2d2d2d; border:1px solid #494949; padding:5px; }
 QMenu::item { padding:7px 22px; }
 QMenu::item:selected { background:#444444; border-radius:3px; }
 QToolTip { background:#333333; color:#ffffff; border:1px solid #555555; padding:5px; }
-"""
+""".replace("@accentHover", ACCENT_HOVER).replace("@accent", ACCENT)
 
 
 def _button(icon,label,callback,parent=None):
@@ -161,36 +169,12 @@ def build_editor_ui(editor):
     row.setSpacing(5)
     editor.capture_button=QPushButton("新規")
     editor.capture_button.setObjectName("newCapture")
-    editor.capture_button.setIcon(tool_icon("new","#60cdff"))
+    editor.capture_button.setIcon(tool_icon("new", ACCENT))
     editor.capture_button.setIconSize(QSize(23,23))
     editor.capture_button.setToolTip("新しいキャプチャ（PrintScreen / Ctrl+N）")
     editor.capture_button.clicked.connect(editor.begin_capture)
     row.addWidget(editor.capture_button)
     _separator(row)
-    editor.tool_group=QButtonGroup(editor)
-    editor.tool_buttons={}
-    for kind,label,key in (("select","選択・移動","V"),("arrow","矢印","A"),
-        ("rectangle","矩形","R"),("step","番号スタンプを配置","N"),("blur","ぼかし","B"),
-        ("text","テキスト","T"),("callout","吹き出し","C")):
-        button=_button(kind,f"{label}（{key}）",lambda checked=False,k=kind:editor.set_tool(k))
-        button.setCheckable(True)
-        editor.tool_group.addButton(button)
-        editor.tool_buttons[kind]=button
-        row.addWidget(button)
-        action=QAction(editor)
-        action.setShortcut(key)
-        action.triggered.connect(button.click)
-        editor.addAction(action)
-        if kind=="select":button.setChecked(True)
-    _separator(row)
-    editor.undo_button=_button("undo","元に戻す（Ctrl+Z）",editor.undo)
-    editor.redo_button=_button("redo","やり直す（Ctrl+Y）",editor.redo)
-    row.addWidget(editor.undo_button)
-    row.addWidget(editor.redo_button)
-    editor.pixel_picker_button=_button("picker","カラーピッカー（画素値を表示、Q）",editor.canvas.set_pixel_picker)
-    editor.pixel_picker_button.setCheckable(True)
-    row.addWidget(editor.pixel_picker_button)
-    row.addStretch(1)
     mode_group=QFrame()
     mode_group.setObjectName("modeGroup")
     mode_row=QHBoxLayout(mode_group)
@@ -212,6 +196,29 @@ def build_editor_ui(editor):
     editor.save_button=_button("save","名前を付けて保存（Ctrl+S）",editor.save)
     row.addWidget(editor.copy_button)
     row.addWidget(editor.save_button)
+    _separator(row)
+    editor.tool_group=QButtonGroup(editor)
+    editor.tool_buttons={}
+    for kind,label,key in DRAW_TOOLS:
+        button=_button(kind,f"{label}（{key}）",lambda checked=False,k=kind:editor.set_tool(k))
+        button.setCheckable(True)
+        editor.tool_group.addButton(button)
+        editor.tool_buttons[kind]=button
+        row.addWidget(button)
+        action=QAction(editor)
+        action.setShortcut(key)
+        action.triggered.connect(button.click)
+        editor.addAction(action)
+    editor.tool_buttons["select"].setChecked(True)
+    _separator(row)
+    editor.undo_button=_button("undo","元に戻す（Ctrl+Z）",editor.undo)
+    editor.redo_button=_button("redo","やり直す（Ctrl+Y）",editor.redo)
+    row.addWidget(editor.undo_button)
+    row.addWidget(editor.redo_button)
+    editor.pixel_picker_button=_button("picker","カラーピッカー（画素値を表示、Q）",editor.canvas.set_pixel_picker)
+    editor.pixel_picker_button.setCheckable(True)
+    row.addWidget(editor.pixel_picker_button)
+    row.addStretch(1)
     more=_button("more","その他の操作",lambda:None)
     menu=QMenu(more)
     menu.addAction("新しいキャプチャ",editor.begin_capture)
@@ -267,14 +274,16 @@ def build_editor_ui(editor):
     scroll.setWidget(content)
     inspector.addWidget(scroll,1)
     properties=_section(sections)
+    editor.annotation_controls = properties.parentWidget()
     editor.colour_panel=ColourPanel(editor.canvas.color,Mode.SDR,80)
     editor.colour_panel.colour_changed.connect(editor.annotation_colour_changed)
     editor.colour_panel.editing_started.connect(lambda:editor.begin_parameter_edit("color"))
     editor.colour_panel.editing_finished.connect(editor.end_parameter_edit)
     editor.color_button = _colour_section(properties, editor.colour_panel,
         "色  #FF4040", "色の調整を展開／折りたたみ", editor.choose_color)
-    editor.width_spin=editor.spin(properties,"線幅",1,30,4,editor.width_changed)
-    editor.font_spin=editor.spin(properties,"文字",8,180,24,editor.font_changed)
+    editor.opacity_spin=editor.spin(properties,"不透明度","opacity",0,100,100,editor.opacity_changed,suffix="%")
+    editor.width_spin=editor.spin(properties,"線幅","width",1,30,4,editor.width_changed)
+    editor.font_spin=editor.spin(properties,"文字","font_size",8,180,24,editor.font_changed)
     alignment=QVBoxLayout()
     alignment.setSpacing(5)
     alignment.addWidget(QLabel("文字の位置"))
@@ -293,9 +302,9 @@ def build_editor_ui(editor):
         alignment_row.addWidget(control,1)
     alignment.addLayout(alignment_row)
     properties.addLayout(alignment)
-    editor.blur_spin=editor.spin(properties,"ぼかし",1,60,12,editor.blur_changed)
+    editor.blur_spin=editor.spin(properties,"ぼかし","blur_radius",1,60,12,editor.blur_changed)
     border_properties=_section(sections,"画像の外枠")
-    editor.border_spin=editor.spin(border_properties,"外枠",0,10,0,editor.border_changed)
+    editor.border_spin=editor.spin(border_properties,"外枠","border",0,10,0,editor.border_changed)
     editor.border_colour_panel=ColourPanel((0,0,0),Mode.SDR,80)
     editor.border_colour_panel.colour_changed.connect(editor.border_colour_changed)
     editor.border_colour_panel.editing_started.connect(lambda:editor.begin_parameter_edit("border_color"))
@@ -325,7 +334,7 @@ def build_editor_ui(editor):
     editor.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
     workspace_column.addWidget(editor.empty,1)
     workspace_column.addWidget(editor.canvas,1)
-    editor.canvas.setToolTip("オブジェクトをドラッグで移動  ·  ホイールでズーム  ·  中ボタンで画面移動")
+    editor.canvas.setToolTip("ドラッグで移動  ·  選択中のハンドルでサイズ変更  ·  ホイールでズーム  ·  中ボタンで画面移動")
     editor.canvas.hide()
     recent_bar=QHBoxLayout()
     recent_bar.setContentsMargins(12,2,12,2)

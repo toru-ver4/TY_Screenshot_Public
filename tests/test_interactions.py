@@ -18,19 +18,29 @@ class Mouse:
     def button(self): return Qt.MouseButton.LeftButton
 
 
-def test_picker_reports_10bit_codes_and_absolute_hdr_y():
+def test_picker_reports_10bit_codes_and_linear_fp32_in_both_modes():
+    from ty_screenshot.canvas import pixel_readout
+    from ty_screenshot.color import Mode, pq_encode_nits
+
+    assert pixel_readout([0, .5, 1], Mode.SDR) == [
+        "sRGB  /  10-bit", "　R 0    G 512    B 1023",
+        "線形 sRGB  /  FP32  /  1.0 = 100 nits", "　R 0.000    G 0.2140    B 1.000",
+    ]
+    assert pixel_readout(pq_encode_nits([0, 100, 1000]), Mode.HDR) == [
+        "BT.2100-PQ  /  10-bit", "　R 0    G 520    B 769",
+        "線形 BT.2020 RGB  /  FP32  /  1.0 = 100 nits", "　R 0.000    G 1.000    B 10.00",
+    ]
+
+
+@pytest.mark.parametrize("mode", ["SDR", "HDR"])
+def test_picker_fp32_values_are_decoded_before_10bit_quantization(mode):
     from ty_screenshot.canvas import pixel_readout
     from ty_screenshot.color import Mode
-    assert pixel_readout([0,.5,1],Mode.SDR)==["sRGB  /  10-bit","R 0    G 512    B 1023"]
-    # Different pre-quantization values that produce the same displayed codes
-    # must also produce the same luminance.
-    for offset in (-.4, .4):
-        gray = np.full(3,(768+offset)/1023)
-        assert pixel_readout(gray,Mode.HDR)==[
-            "BT.2100 PQ  /  10-bit", "R 768    G 768    B 768", "輝度 Y  990.014 nits"]
-    rgb=np.array([768.4,511.6,0])/1023
-    assert pixel_readout(rgb,Mode.HDR)[1:]==[
-        "R 768    G 512    B 0", "輝度 Y  322.926 nits"]
+
+    low = pixel_readout(np.full(3, 511.6/1023, np.float32), Mode(mode))
+    high = pixel_readout(np.full(3, 512.4/1023, np.float32), Mode(mode))
+    assert low[1] == high[1] == "　R 512    G 512    B 512"
+    assert low[3] != high[3]
 
 
 def test_picker_magnifies_same_hdr_pixel_it_reports_at_canvas_zoom(editor,monkeypatch):
@@ -44,17 +54,32 @@ def test_picker_magnifies_same_hdr_pixel_it_reports_at_canvas_zoom(editor,monkey
     monkeypatch.setattr(canvas,"devicePixelRatioF",lambda:1)
     sampled = []
     readout = module.pixel_readout
+    drawn = []
+    painter_class = module.QPainter
 
     def record(pixel,mode):
         sampled.append(pixel.copy())
         return readout(pixel,mode)
 
+    class Recorder:
+        def __init__(self, image):
+            self.painter = painter_class(image)
+
+        def __getattr__(self, name):
+            return getattr(self.painter, name)
+
+        def drawText(self, x, y, line):
+            drawn.append(line)
+            self.painter.drawText(x, y, line)
+
     monkeypatch.setattr(module,"pixel_readout",record)
+    monkeypatch.setattr(module, "QPainter", Recorder)
     encoded = np.full((20,20,3),.2,np.float32)
     encoded[10,10] = [.7,.42,.14]
     frame = np.zeros((480,620,3),np.float32)
     canvas.draw_pixel_picker(frame,encoded,2,np.array([190.,190.]),80)
     np.testing.assert_array_equal(sampled,[encoded[10,10]])
+    assert drawn[-1] == "座標：X: 10    Y: 10"
     expected = edit_to_display(encoded[10,10],Mode.HDR,80)
     rows,cols = np.nonzero(np.all(np.isclose(frame,expected,atol=1e-6),axis=2))
     assert rows.size == 100
@@ -95,7 +120,9 @@ def test_stamp_handle_resizes_in_place_and_is_undoable(editor):
     assert canvas.selected == 2
     assert editor.font_spin.caption.text() == "スタンプサイズ"
     zoom,origin = canvas.transform()
-    handle,_ = canvas.step_handle(stamp,zoom,origin)
+    handles = dict(canvas.resize_handles(stamp, zoom, origin))
+    assert len(handles) == 8
+    handle = handles[1, 0]
     x,y = (handle-origin)/zoom
     canvas.mousePressEvent(Mouse(x,y))
     canvas.mouseReleaseEvent(Mouse(x+16,y))
@@ -103,7 +130,7 @@ def test_stamp_handle_resizes_in_place_and_is_undoable(editor):
     assert enlarged.start == stamp.start and enlarged.number == stamp.number
     assert enlarged.font_size == stamp.font_size+20
     assert editor.font_spin.value() == enlarged.font_size
-    handle,_ = canvas.step_handle(enlarged,zoom,origin)
+    handle = dict(canvas.resize_handles(enlarged, zoom, origin))[1, 0]
     x,y = (handle-origin)/zoom
     canvas.mousePressEvent(Mouse(x,y))
     canvas.mouseReleaseEvent(Mouse(x-24,y))
@@ -174,10 +201,181 @@ def editor(monkeypatch):
 
 def test_numeric_inputs_have_room_for_text_with_actual_stylesheet(editor):
     editor.show()
+    editor.set_tool("highlighter")
     QApplication.processEvents()
-    for name in ("width_spin","font_spin","blur_spin","border_spin"):
+    for name in ("width_spin","opacity_spin","font_spin","blur_spin","border_spin"):
         control = getattr(editor,name)
         assert control.lineEdit().width() >= 30
+
+
+def test_highlighter_shortcut_placement_and_opacity(editor):
+    from PySide6.QtGui import QAction
+
+    row = editor.capture_button.parentWidget().layout()
+    commands = [editor.capture_button, editor.sdr_button.parentWidget(),
+                editor.copy_button, editor.save_button, editor.tool_buttons["select"]]
+    positions = [row.indexOf(widget) for widget in commands]
+    assert positions == sorted(positions)
+    assert positions[1] > positions[0]+1
+
+    action = next(action for action in editor.findChildren(QAction) if action.shortcut().toString() == "F")
+    action.trigger()
+    assert editor.canvas.tool == "highlighter" and editor.opacity_spin.value() == 25
+    editor.canvas.mousePressEvent(Mouse(15, 80))
+    editor.canvas.mouseReleaseEvent(Mouse(150, 110))
+    index = len(editor.canvas.document.annotations)-1
+    annotation = editor.canvas.document.annotations[index]
+    assert annotation.kind == "highlighter" and annotation.opacity == .25
+    editor.canvas.select(index)
+    editor.opacity_spin.setValue(24)
+    assert annotation.opacity == .24
+    editor.undo()
+    assert editor.canvas.document.annotations[index].opacity == .25
+
+    editor.set_tool("rectangle")
+    assert editor.opacity_spin.value() == 100
+    editor.set_tool("blur")
+    assert editor.opacity_spin.parentWidget().isHidden()
+
+
+def test_hdr_draft_initializes_at_display_sdr_white(editor):
+    from types import SimpleNamespace
+    from ty_screenshot.color import Mode, edit_to_display
+
+    canvas = editor.canvas
+    editor.set_tool("rectangle")
+    editor.annotation_colour_changed((255, 255, 255))
+    editor.set_mode(Mode.HDR)
+    assert editor.windowTitle().startswith("TY Screenshot v1.1.0 · HDR")
+    for white in (80, 240):
+        canvas.set_display(SimpleNamespace(handle=0, white_nits=white, hdr=True))
+        assert editor.color_button.text() == "色  #FFFFFF"
+        assert editor.colour_panel.level_label.text() == f"{white:.2f} nits"
+        draft = edit_to_display(np.asarray(canvas.color)/255, Mode.HDR)
+        np.testing.assert_allclose(draft, white/80, rtol=3e-5, atol=1e-6)
+
+
+def test_last_annotation_settings_follow_the_object_type_and_survive_reopening(editor, tmp_path):
+    from PySide6.QtCore import QSettings
+    from ty_screenshot.color import Mode
+    from ty_screenshot.tool_settings import ToolSettings
+
+    path = str(tmp_path / "settings.ini")
+    storage = QSettings(path, QSettings.Format.IniFormat)
+    canvas = editor.canvas
+    canvas.tool_settings = ToolSettings(storage)
+    canvas.set_document(Document(np.zeros((250, 350, 3), np.float32)))
+    editor.set_tool("rectangle")
+    editor.width_spin.setValue(11)
+    editor.opacity_spin.setValue(40)
+    editor.annotation_colour_changed((44, 120, 250))
+    canvas.mousePressEvent(Mouse(30, 40))
+    canvas.mouseReleaseEvent(Mouse(95, 100))
+    rect = canvas.document.annotations[0]
+    assert (rect.width, rect.opacity, rect.color) == (11, .4, (44, 120, 250))
+
+    editor.set_tool("arrow")
+    assert (editor.width_spin.value(), editor.opacity_spin.value()) == (4, 100)
+    editor.width_spin.setValue(17)
+    canvas.select(0)
+    editor.width_spin.setValue(13)
+    editor.opacity_spin.setValue(30)
+    assert (rect.width, rect.opacity) == (13, .3)
+    canvas.select(None)
+    assert (editor.width_spin.value(), editor.opacity_spin.value()) == (17, 100)
+
+    editor.set_tool("rectangle")
+    editor.set_mode(Mode.HDR)
+    editor.annotation_colour_changed((91.5, 139.25, 162.75))
+    editor.set_mode(Mode.SDR)
+    assert canvas.color == (44, 120, 250)
+    storage.sync()
+    canvas.tool_settings = ToolSettings(QSettings(path, QSettings.Format.IniFormat))
+    canvas.set_document(Document(np.zeros((100, 160, 3), np.float32)))
+    editor.set_tool("rectangle")
+    canvas.mousePressEvent(Mouse(15, 20))
+    canvas.mouseReleaseEvent(Mouse(80, 60))
+    newest = canvas.document.annotations[0]
+    assert (newest.width, newest.opacity, newest.color) == (13, .3, (44, 120, 250))
+    editor.set_mode(Mode.HDR)
+    assert canvas.color == (91.5, 139.25, 162.75)
+
+
+def test_last_blur_and_text_settings_are_used_for_new_annotations(editor, monkeypatch):
+    canvas = editor.canvas
+    canvas.set_document(Document(np.zeros((250, 350, 3), np.float32)))
+    editor.set_tool("blur")
+    editor.blur_spin.setValue(36)
+    editor.set_tool("text")
+    editor.font_spin.setValue(48)
+    editor.text_horizontal_combo.setCurrentIndex(2)
+    editor.text_vertical_combo.setCurrentIndex(1)
+    editor.set_tool("callout")
+    assert editor.font_spin.value() == 24
+
+    editor.set_tool("blur")
+    canvas.mousePressEvent(Mouse(25, 30))
+    canvas.mouseReleaseEvent(Mouse(100, 70))
+    assert canvas.document.annotations[0].blur_radius == 36
+    editor.set_tool("text")
+    monkeypatch.setattr(QInputDialog, "getMultiLineText", lambda *args: ("Text", True))
+    canvas.mousePressEvent(Mouse(150, 150))
+    canvas.mouseReleaseEvent(Mouse(300, 210))
+    text = canvas.document.annotations[1]
+    assert (text.font_size, text.text_horizontal, text.text_vertical) == (48, "right", "center")
+
+
+def test_copy_actions_animate_the_committed_frame_and_keep_its_pixels(editor):
+    from PySide6.QtGui import QAction
+
+    canvas = editor.canvas
+    canvas.set_document(Document(np.ones((20, 20, 3), np.float32)))
+    encoded = canvas.rendered_edit()
+    shortcut = next(action for action in editor.findChildren(QAction) if action.shortcut().toString() == "Ctrl+C")
+    clipboard = QApplication.clipboard()
+    try:
+        for copy in (editor.copy_button.click, shortcut.trigger):
+            copy()
+            assert clipboard.image().size().width() == 20
+            assert canvas._copy_animation.state() == canvas._copy_animation.State.Running
+            canvas._copy_animation.setCurrentTime(72)
+            frame = np.ones((40, 40, 4), np.float16)
+            result = canvas.copy_feedback_frame(frame, 1, (10, 10), .025)
+            assert result[29, 29, 0] < result[20, 20, 0]
+            assert np.all(frame == 1)
+            assert canvas.rendered_edit() is encoded
+    finally:
+        canvas._copy_animation.stop()
+        clipboard.clear()
+
+
+@pytest.mark.parametrize("mode", ["SDR", "HDR"])
+def test_highlighter_preview_and_picker_match_the_committed_pixels(editor, monkeypatch, mode):
+    from ty_screenshot.canvas import WORKSPACE_GRAY
+    from ty_screenshot.color import Mode, edit_to_display
+    from ty_screenshot.raster import render, stroke_picker_patch
+
+    canvas = editor.canvas
+    canvas.resize(640, 480)
+    canvas._display = (0, 80, True)
+    canvas.set_document(Document(np.full((80, 100, 3), .25, np.float32), mode=Mode(mode)))
+    frames = []
+    canvas.presenter = type("Presenter", (), {"present_rgba16": lambda self, frame: frames.append(frame)})()
+    monkeypatch.setattr(canvas, "isVisible", lambda: True)
+    highlight = Annotation("highlighter", (-20, 15), (60, 50), canvas.color, opacity=.5)
+    canvas.extra = highlight
+    canvas.draw()
+    assert not canvas._fatal
+    zoom, origin = canvas.transform()
+    assert zoom == 1
+    expected = render(canvas.document, highlight)
+    for x in (-6, 22):
+        sx, sy = np.rint(origin + (x, 23)).astype(int)
+        pixel = expected[23, x+20]
+        visible = edit_to_display(pixel[:3], Mode(mode), 80)*pixel[3] + WORKSPACE_GRAY*(1-pixel[3])
+        np.testing.assert_allclose(frames[0][sy, sx, :3], visible, rtol=.001)
+    picked = stroke_picker_patch(canvas.rendered_edit(), (0, 0), highlight, (-10, 22, 30, 27), Mode(mode))
+    np.testing.assert_allclose(picked, expected[22:27,10:50], atol=1e-6)
 
 
 @pytest.mark.parametrize("tool",["arrow","rectangle","step","blur","text","callout"])
@@ -388,6 +586,53 @@ def test_moving_annotation_reuses_preview_until_commit(editor, monkeypatch, kind
     assert doc.annotations[0].start == (60,55)
     assert canvas._viewport_edit[1] is cached
     assert doc.undo() and doc.annotations[0] == annotation
+
+
+@pytest.mark.parametrize("kind", ["rectangle", "highlighter", "blur", "text", "callout"])
+def test_box_resize_handles_track_drag_and_commit_one_undo(editor, kind):
+    from PySide6.QtGui import QKeyEvent
+
+    canvas = editor.canvas
+    doc = Document(np.zeros((260, 400, 3), np.float32))
+    annotation = Annotation(kind, (35, 40), (155, 120), text="Resize")
+    doc.annotations = [annotation]
+    canvas.set_document(doc)
+    canvas.select(0)
+    zoom, origin = canvas.transform()
+    handles = {k: (v-origin)/zoom for k, v in canvas.resize_handles(annotation, zoom, origin)}
+    assert len(handles) == 8
+    assert all(canvas.resize_handle_hit(point) == handle for handle, point in handles.items())
+
+    x, y = handles[1, 0]
+    canvas.mousePressEvent(Mouse(x, y))
+    canvas.mouseMoveEvent(Mouse(x+12, y+9))
+    assert canvas._move_preview.bounds == (35, 40, 167, 120)
+    assert doc.annotations[0] is annotation and not doc._undo
+    canvas.keyPressEvent(QKeyEvent(QKeyEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier))
+    assert canvas._move_preview is None and not doc._undo
+
+    x, y = handles[-1, -1]
+    canvas.mousePressEvent(Mouse(x, y))
+    canvas.mouseMoveEvent(Mouse(x-10, y-6))
+    canvas.mouseReleaseEvent(Mouse(x-20, y-15))
+    assert doc.annotations[0].bounds == (15, 25, 155, 120)
+    assert doc.annotations[0].font_size == annotation.font_size
+    assert doc.undo() and doc.annotations[0] == annotation and not doc.undo()
+    assert doc.redo() and doc.annotations[0].bounds == (15, 25, 155, 120)
+
+
+def test_arrow_endpoints_can_be_dragged_independently(editor):
+    canvas = editor.canvas
+    doc = Document(np.zeros((200, 300, 3), np.float32))
+    arrow = Annotation("arrow", (40, 45), (150, 45), width=6)
+    doc.annotations = [arrow]
+    canvas.set_document(doc)
+    canvas.select(0)
+    canvas.mousePressEvent(Mouse(150, 45))
+    canvas.mouseReleaseEvent(Mouse(180, 75))
+    resized = doc.annotations[0]
+    assert (resized.start, resized.end, resized.width) == ((40, 45), (180, 75), 6)
+    assert doc.undo() and doc.annotations[0] == arrow
 
 
 def test_new_blur_reuses_filtered_background(editor, monkeypatch):

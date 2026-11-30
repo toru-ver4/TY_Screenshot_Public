@@ -149,7 +149,7 @@ class ColourPanel(QWidget):
         column.addLayout(brightness_row)
         self.brightness_slider=QSlider(Qt.Orientation.Horizontal)
         self.brightness_slider.setRange(0,10000)
-        self.brightness_slider.setAccessibleName("JzAzBzで色相を保つ明るさ")
+        self.brightness_slider.setAccessibleName("明るさ（Jz）")
         self.brightness_slider.valueChanged.connect(self.brightness_edited)
         self.brightness_slider.sliderPressed.connect(self.editing_started.emit)
         self.brightness_slider.sliderReleased.connect(self.editing_finished.emit)
@@ -181,14 +181,14 @@ class ColourPanel(QWidget):
         self._syncing=False
 
     def sync_result(self):
-        maximum=max_lightness(self.model.mode,self.model.white_nits)
+        position = self.model.jz / max_lightness(self.model.mode, self.model.white_nits)
         self._syncing=True
-        self.brightness_slider.setValue(round(self.model.jz/maximum*10000))
+        self.brightness_slider.setValue(round(position*10000))
         self._syncing=False
         self.level_label.setText(f"{self.model.white_equivalent_luminance:,.2f} nits")
         self.preview.set_colour(self.model)
         self.note.setText("色域内に収めるため、色相を保って彩度を下げています。" if self.model.gamut_reduced
-                          else "明るさはJzAzBzの色相角を保って調整します。")
+                          else "色相とJzazbzの彩度成分（Chroma）を保って調整します。")
 
     def set_srgb(self,rgb):
         self.model.set_srgb(rgb);self.sync_base();self.sync_result()
@@ -211,7 +211,8 @@ class ColourPanel(QWidget):
 
     def brightness_edited(self,value):
         if self._syncing:return
-        self.model.set_lightness(value/10000*max_lightness(self.model.mode,self.model.white_nits))
+        position = value / 10000
+        self.model.set_lightness(position * max_lightness(self.model.mode, self.model.white_nits))
         self.sync_result()
         self.colour_changed.emit(self.model.codes)
 

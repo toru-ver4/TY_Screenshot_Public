@@ -1,5 +1,6 @@
 import numpy as np
 from ty_screenshot.selection_frame import SelectionFrame
+from ty_screenshot.theme import ACCENT_LINEAR
 
 
 def test_cached_display_preserves_hdr_original_and_reuses_storage():
@@ -11,7 +12,7 @@ def test_cached_display_preserves_hdr_original_and_reuses_storage():
     assert frame.dtype==np.float16 and frame.flags.c_contiguous
     np.testing.assert_array_equal(frame[30,40,:3],original[30,40])
     np.testing.assert_array_equal(frame[170,290,:3],np.asarray(original[170,290]*.3,np.float16))
-    np.testing.assert_array_equal(frame[10,10],np.array([.02,.8,.65,1],np.float16))
+    np.testing.assert_array_equal(frame[10,10],np.array([*ACCENT_LINEAR,1],np.float16))
     second=renderer.compose([150,100,280,170],[200,120],True)
     assert second is frame
     # Old selection decorations are removed, without modifying captured data.

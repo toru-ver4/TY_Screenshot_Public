@@ -11,7 +11,8 @@
 ## ビルド前の準備
 
 - Windows 11 x64
-- [CPython 3.13 x64](https://www.python.org/downloads/windows/)。配布版のビルドでは 3.13.17 を使用しました。
+- [uv](https://docs.astral.sh/uv/getting-started/installation/)
+- [CPython 3.13.17 x64](https://www.python.org/downloads/windows/)。Python のバージョンは `.python-version` に記録しています。
 - [Microsoft Visual C++ 再頒布可能パッケージ（x64）](https://learn.microsoft.com/ja-jp/cpp/windows/latest-supported-vc-redist)
 - 依存パッケージやビルド用ツールを取得するためのインターネット接続
 
@@ -19,42 +20,34 @@
 
 ## 環境を整えてテストする
 
-リポジトリのルート、または配布 ZIP 内の `source` フォルダーで PowerShell を開きます。仮想環境を作った後は、その環境の Python を直接指定するので、有効化は不要です。
+リポジトリのルート、または配布 ZIP 内の `source` フォルダーで PowerShell を開きます。
 
-1. 仮想環境を作成します。
+1. `uv.lock` に記録したバージョンで依存パッケージをインストールします。uv は `.venv` を使い、テスト用の pytest とビルド用の Nuitka、Zig もインストールします。
 
    ```powershell
-   py -3.13 -m venv .venv
+   uv sync --locked
    ```
 
-2. 依存パッケージをインストールします。
+2. libavif のツールを準備します。
 
    ```powershell
-   .\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
-   ```
-
-   この手順で Nuitka と Zig も入ります。
-
-3. libavif のツールを準備します。
-
-   ```powershell
-   .\.venv\Scripts\python.exe tools\setup_codecs.py
+   uv run --locked python tools/setup_codecs.py
    ```
 
    このスクリプトは libavif の公式 Windows アーカイブを取得し、その SHA-256 をあらかじめ指定された値と照合します。アプリは AVIF のエンコーダーを使い、テストはデコーダーを使います。
 
-4. テストを実行します。
+3. テストを実行します。
 
    ```powershell
-   .\.venv\Scripts\python.exe -m pytest -q
+   uv run --locked pytest -q
    ```
 
    FFmpeg が `PATH` にあれば、AVIF の画素値を独立に検証するテストも実行できます。
 
-5. ソースからアプリを起動します。
+4. ソースからアプリを起動し、タイトルバーにバージョンが表示されることを確認します。
 
    ```powershell
-   .\.venv\Scripts\python.exe run.py
+   uv run --locked python run.py
    ```
 
 ## 配布 ZIP を作る
@@ -62,7 +55,7 @@
 セットアップと同じフォルダーで、ビルドコマンドを実行します。
 
 ```powershell
-.\.venv\Scripts\python.exe tools\build.py
+uv run --locked python tools/build.py
 ```
 
 ビルドすると、`dist` に次のファイルができ、各 ZIP の SHA-256 が表示されます。Windows x64 版 ZIP 内のアプリは未署名です。
@@ -79,7 +72,7 @@
 再圧縮だけを行う場合は、次のコマンドを実行します。
 
 ```powershell
-.\.venv\Scripts\python.exe tools\package.py
+uv run --locked python tools/package.py
 ```
 
 ## 展開したアプリを検証する

@@ -114,9 +114,24 @@ def test_inline_panel_palette_hex_and_brightness():
     d.palette_buttons[2].click()
     assert d.hex_edit.text()=="#E80808"
     anchor=d.model.anchor.copy()
-    d.brightness_slider.setValue(4000)
-    actual=xyz_to_jzazbz(d.model.rgb@d.model.matrix.T)
-    assert np.arctan2(actual[2],actual[1])==pytest.approx(np.arctan2(anchor[2],anchor[1]),abs=1e-7)
+    maximum = max_lightness(Mode.HDR, 160)
+    chroma = np.linalg.norm(anchor[1:])
+    for position, reduced in ((500, True), (4000, False), (6000, False),
+                              (9500, True), (10000, True), (6000, False)):
+        d.brightness_slider.setValue(position)
+        rgb = decode_colour(d.selected_colour, Mode.HDR, 160)
+        actual = xyz_to_jzazbz(rgb @ d.model.matrix.T)
+        assert actual[0] == pytest.approx(position / 10000 * maximum, abs=2e-10)
+        assert d.brightness_slider.value() == position
+        assert d.level_label.text() == f"{rgb.max():,.2f} nits"
+        assert d.model.gamut_reduced == reduced
+        retained = np.linalg.norm(actual[1:]) / chroma
+        if reduced:
+            assert retained < 1
+            np.testing.assert_allclose(actual[1:], retained * anchor[1:], atol=2e-10, rtol=0)
+            assert min(rgb.min(), 10000 - rgb.max()) < 1e-6
+        else:
+            np.testing.assert_allclose(actual[1:], anchor[1:], atol=2e-10, rtol=0)
     d.hex_edit.setText('#199CF4');d.hex_edited()
     np.testing.assert_array_equal(d.model.base_codes,[25,156,244])
     d.shutdown()
@@ -152,9 +167,21 @@ def test_dialog_displays_white_equivalent_instead_of_red_luminance():
 @pytest.mark.parametrize("codes",[(255,0,0),(0,255,0),(0,0,255)])
 def test_entire_brightness_slider_keeps_pq_components_within_limit(codes):
     choice=ColourChoice(codes,Mode.HDR,80)
+    maximum = max_lightness(Mode.HDR, 80)
+    chroma = np.linalg.norm(choice.anchor[1:])
     for position in np.linspace(0,1,101):
-        choice.set_lightness(position*max_lightness(Mode.HDR,80))
+        jz = position * maximum
+        choice.set_lightness(jz)
         assert np.isfinite(choice.codes).all()
         assert np.all(np.asarray(choice.codes)>=0) and np.all(np.asarray(choice.codes)<=255)
-        assert np.max(decode_colour(choice.codes,Mode.HDR,80))<=10000+1e-7
-        assert choice.white_equivalent_luminance<=10000+1e-7
+        rgb = decode_colour(choice.codes, Mode.HDR, 80)
+        assert rgb.max() <= 10000 + 1e-7
+        actual = xyz_to_jzazbz(rgb @ choice.matrix.T)
+        assert actual[0] == pytest.approx(jz, abs=2e-10)
+        retained = np.linalg.norm(actual[1:]) / chroma
+        np.testing.assert_allclose(actual[1:], retained * choice.anchor[1:], atol=2e-9, rtol=0)
+        if choice.gamut_reduced:
+            assert retained < 1
+            assert min(rgb.min(), 10000 - rgb.max()) < 1e-6
+        else:
+            assert retained == pytest.approx(1, abs=2e-9)
