@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TY Screenshot 1.1.0 マニュアル</title>
+<title>TY Screenshot 1.1.1 マニュアル</title>
 <style>
   :root { color-scheme: light; --ink: #182834; --muted: #465a66; --accent: #006477;
     --line: #d4e0e5; --pale: #edf6f7; --paper: #fff; --canvas: #f7f9fa; }
@@ -74,7 +74,7 @@
 <header id="top">
   <div class="wrap">
     <h1>TY Screenshot マニュアル</h1>
-    <p>Windows での SDR・HDR スクリーンショットの撮影、編集、色の計測 · バージョン 1.1.0</p>
+    <p>Windows での SDR・HDR スクリーンショットの撮影、編集、色の計測 · バージョン 1.1.1</p>
   </div>
 </header>
 <nav aria-label="目次"><div class="wrap"><ul>
@@ -186,6 +186,14 @@
   <p>文字を読みやすいまま強調するには、<a href="#fig1-ui-9">⑨ 蛍光ペン</a>で範囲をドラッグします。位置を指し示すには<a href="#fig1-ui-7">⑦ 矢印</a>、写り込んだ箇所をぼかすには<a href="#fig1-ui-11">⑪ ぼかし</a>を使います。</p>
   <p>配置した図形は<a href="#fig1-ui-6">⑥ 選択・移動</a>で選び、位置や大きさを後から調整できます。</p>
 
+  <h3 id="adjust-colour-brightness">描画色や外枠の明るさを調整する</h3>
+  <ol>
+    <li>描画色なら<a href="#fig1-ui-20">⑳ オブジェクトの設定</a>で<strong>色</strong>、外枠なら<a href="#fig1-ui-21">㉑ 画像の外枠</a>で<strong>枠の色</strong>を押します。</li>
+    <li>パレットで基準色を選びます。今の色を使う場合は、そのまま次へ進みます。</li>
+    <li><strong>白換算の輝度</strong>のスライダーを動かします。基準色の xy 色度を保ったまま輝度が変わり、白換算の値が nits で表示されます。</li>
+  </ol>
+  <p><strong>基準色の明るさに戻す</strong>を押すと、選んだ基準色の明るさに戻ります。スライダーを 0 nits まで下げたあとも、同じ色を調整している間は、上げ直すと元の色度に戻ります。</p>
+
   <h3 id="save-screenshot">共有する・HDR のまま保存する</h3>
   <ul>
     <li>チャットや資料に貼り付けるなら、<a href="#fig1-ui-4">④ コピー</a>を押します。貼り付け用の sRGB 画像がクリップボードに入ります。</li>
@@ -258,7 +266,7 @@
 
 <section id="implementation">
   <h2>再実装用の詳細仕様</h2>
-  <p>別の言語や描画環境で TY Screenshot 1.1.0 を再現するための仕様です。取得した画素、編集状態、表示用の画素を分けて扱います。実装した処理は、<a href="#checks">照合用の入力と期待値</a>で確認できます。</p>
+  <p>別の言語や描画環境で TY Screenshot 1.1.1 を再現するための仕様です。取得した画素、編集状態、表示用の画素を分けて扱います。実装した処理は、<a href="#checks">照合用の入力と期待値</a>で確認できます。</p>
 
   <h3>取得画素と座標</h3>
   <p>Windows Graphics Capture（WGC）でモニターまたはウィンドウを <code>R16G16B16A16_FLOAT</code> で取得します。取得時はカーソルの合成をオフにします。D3D11 の読み戻しでは <code>RowPitch</code> と WGC の <code>ContentSize</code> から有効な画素を取り出し、RGB を線形 scRGB の <code>float32[h,w,3]</code> として保持します。scRGB の <code>1.0</code> は 80 nits です。負の成分や <code>1.0</code> を超える成分も原本に保持します。</p>
@@ -317,9 +325,12 @@ M ≈ [0.6274039   0.32928303  0.043313067]
   <p>HDR は出力アルファが正の場合、線形の合成結果をアルファで割ってから PQ に再符号化します。作業バッファに格納する際は符号値にアルファを掛けます。</p>
 
   <h3 id="magnifier">色指定と画素の読み取り</h3>
-  <p>パレット、HSV、Hex は sRGB で基準色を指定します。HDR の基準色は sRGB を線形化して <var>Wview</var> を掛け、BT.2020 に変換して PQ で符号化します。「白換算の輝度」は線形 RGB の最大成分を nits で表示します。</p>
-  <p>スライダーの位置は <var>Jz</var> に比例します。<var>Jz</var> の上限は、<var>az</var> と <var>bz</var> を 0 として線形 RGB が許容範囲に収まる最大値です。HDR では BT.2020 原色・D65 の線形 RGB の各成分を 0～10,000 nits、SDR では線形 sRGB の各成分を 0～<var>Wview</var> とします。</p>
-  <p>有彩色は、基準色の <var>az</var> と <var>bz</var> を固定し、スライダーで指定した <var>Jz</var> で線形 RGB に変換します。色域を外れるときは、<var>Jz</var> を固定したまま <var>az</var> と <var>bz</var> に同じ係数を掛けます。色域に収まる最大の係数を二分探索することで、色相を保ちながら Chroma を下げます。同じ色を調整している間は、毎回基準色の <var>az</var> と <var>bz</var> から計算します。変換の詳細は <code>src/ty_screenshot/palette.py</code> にあります。</p>
+  <p>パレット、HSV、Hex は sRGB で基準色を指定します。HDR の基準色は sRGB を線形化して <var>Wview</var> を掛け、BT.2020 に変換して PQ で符号化します。</p>
+  <p>HDR 色からボタンの色番号や基準色の初期表示を作るときは、線形 sRGB に変換します。最大成分が <var>Wview</var> を超える場合は、最大成分が <var>Wview</var> になるように 3 成分に同じ係数を掛けます。その後、負の成分を 0 にして sRGB で符号化します。Hex 欄は、入力を編集して確定したときにだけ色に反映します。</p>
+  <p>描画色と外枠では、絶対輝度スケールの線形 RGB の最大成分を「白換算の輝度」として nits で表示します。HDR では PQ 復号後の BT.2020 RGB、SDR では線形 sRGB に <var>Wview</var> を掛けた値を使います。実際の輝度 <var>Y</var> は、対応する RGB→XYZ 行列から求めます。</p>
+  <p>スライダーの位置 <var>p</var> を 0～1 とすると、目標の白換算の輝度は <code>p² × 上限</code> です。上限は HDR で 10,000 nits、SDR で <var>Wview</var> です。輝度が低いところほど、同じ輝度差に対してスライダーを動かせる幅が広くなります。</p>
+  <p>基準色の線形 RGB をその最大成分で割り、目標の白換算の輝度を掛けます。3 成分に同じ係数が掛かるため、XYZ の比率が変わらず、CIE 1931 の xy 色度を保ったまま <var>Y</var> が変わります。0 nits では黒になります。同じ色を調整している間は基準色の RGB の比率を保持します。黒を基準色にした場合は RGB を等しくし、D65 の無彩色として明るくします。</p>
+  <p>調整した RGB は、編集モードに応じて sRGB または PQ に符号化します。輝度調整の実装は <code>src/ty_screenshot/palette.py</code> にあります。</p>
   <p>範囲選択の拡大鏡は暗転前の取得画像を参照します。編集カラーピッカーは通常、原寸の合成画像から <code>floor((カーソル物理座標 − 画像の表示原点) / zoom)</code> の画素を参照します。この座標の原点には外枠と拡張領域を含めます。移動やサイズ変更、新規ぼかしのプレビューでは表示領域で合成した画素を参照します。拡大は最近傍とし、照準は対象セルの外側に描きます。</p>
   <p><var>e</var> を読み取った画素の量子化前の RGB 符号値とします。10 ビット値と線形 FP32 値は同じ <var>e</var> から計算します。線形値は 100 nits を 1.0 とする尺度で、有効数字4桁相当で表示します。SDR では編集上の白を 100 nits とみなします。</p>
   <pre><code>10 ビット表示 = round_even(clip(e, 0, 1) × 1023)
@@ -396,6 +407,7 @@ HDR の線形表示 = PQ_decode(e) / 100</code></pre>
       <tr><th scope="row">中性 scRGB がそれぞれ <code>1</code>、<code>2</code> の2画素、SDR 白マップはそれぞれ 80、160 nits</th><td>両方の画素が sRGB 白 <code>(1, 1, 1)</code> になります。</td></tr>
       <tr><th scope="row">HDR の無彩色で各 scRGB 成分が <code>1.0</code>、<code>1.25</code>、<code>12.5</code> のいずれか</th><td>それぞれ 80、100、1,000 nits。各成分の PQ 符号値は約 <code>0.48585677</code>、<code>0.50807842</code>、<code>0.75182710</code>、10 ビット値は <code>497</code>、<code>520</code>、<code>769</code>。</td></tr>
       <tr><th scope="row">HDR で scRGB が約 <code>(20.75614, −1.55688, −0.22688)</code></th><td>PQ 復号後の線形 BT.2020 は約 <code>(1000, 0, 0)</code> nits。原色変換より先に負の scRGB 成分を切り捨てると、この結果とずれます。</td></tr>
+      <tr><th scope="row">HDR でパレットの赤 <code>#E80808</code> を選び、スライダーを <code>p = 0.1225</code> または <code>0.4472</code> に設定</th><td>白換算の輝度はそれぞれ <code>150.06 nits</code>、<code>1,999.88 nits</code>。どちらも基準色と同じ xy 色度 <code>(0.635406, 0.329986)</code> を保ちます。</td></tr>
       <tr><th scope="row">ピッカーで sRGB 符号値 <code>(0, 0.5, 1)</code> を読む</th><td>10 ビット表示は <code>(0, 512, 1023)</code>、線形表示は <code>(0.000, 0.2140, 1.000)</code>。</td></tr>
       <tr><th scope="row">ピッカーで PQ 復号後の BT.2020 成分が <code>(0, 100, 1000)</code> nits の画素を読む</th><td>10 ビット表示は <code>(0, 520, 769)</code>、線形表示は <code>(0.000, 1.000, 10.00)</code>。</td></tr>
       <tr><th scope="row">SDR で黄色 <code>#FFFF00</code> の蛍光ペンを不透明度 50% で重ねる</th><td>不透明な黒は <code>(0, 0, 0)</code>、完全に透明な余白はストレート RGBA で <code>(1, 1, 0, 0.5)</code>。</td></tr>
@@ -409,7 +421,7 @@ HDR の線形表示 = PQ_decode(e) / 100</code></pre>
   <div class="table-scroll"><table>
     <thead><tr><th scope="col">確認すること</th><th scope="col">参照するテスト</th></tr></thead>
     <tbody>
-      <tr><th scope="row">色変換</th><td><code>tests/test_color.py</code> では SDR 白マップと負の scRGB 成分を含む色を照合します。<code>tests/test_palette.py</code> では指定した Jz で色相を保ち、色域を外れた場合に Chroma を下げることを確認します。</td></tr>
+      <tr><th scope="row">色変換と輝度調整</th><td><code>tests/test_color.py</code> では SDR 白マップと負の scRGB 成分を含む色を照合します。<code>tests/test_palette.py</code> と <code>tests/test_interactions.py</code> では、輝度を変えても描画色と外枠の xy 色度が保たれることを確認します。</td></tr>
       <tr><th scope="row">範囲選択と画素の読み取り</th><td><code>tests/test_selection.py</code>、<code>tests/test_window_targets.py</code>、<code>tests/test_selection_frame.py</code>、<code>tests/test_interactions.py</code>。解放座標での確定、画像端での拡大、対象セルの保持、10 ビットに丸める前の値を使った読み取りを確認します。</td></tr>
       <tr><th scope="row">編集とプレビュー</th><td><code>tests/test_editing.py</code> と <code>tests/test_interactions.py</code>。蛍光ペン、透明な余白、レイヤーの重なり、サイズ変更の確定と Undo を照合します。ドラッグ中に原寸合成を繰り返さないことや、準備済みのぼかしを再利用することも確認します。</td></tr>
       <tr><th scope="row">保存・コピー・履歴</th><td><code>tests/test_export.py</code>、<code>tests/test_hdr_annotations.py</code>、<code>tests/test_clipboard.py</code>、<code>tests/test_recent.py</code>。復号した RGB・アルファの整数値、色と輝度のメタデータ、旧履歴の読み込み、書き出し失敗時の既存ファイルの保持を確認します。</td></tr>
@@ -421,6 +433,6 @@ HDR の線形表示 = PQ_decode(e) / 100</code></pre>
   <p>起動、HDR の書き出し、履歴の保存と読み戻しを確認するには <code>--smoke-test</code> を使います。実行コマンドと前提条件は <a href="BUILD.md#展開したアプリを検証する">展開したアプリを検証する手順</a>にあります。</p>
 </section>
 </main>
-<footer class="wrap"><a href="#top">ページの先頭へ</a> · TY Screenshot 1.1.0</footer>
+<footer class="wrap"><a href="#top">ページの先頭へ</a> · TY Screenshot 1.1.1</footer>
 </body>
 </html>

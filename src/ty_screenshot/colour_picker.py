@@ -1,12 +1,13 @@
 """Eight-colour picker with sRGB fine adjustment and an actual HDR preview."""
 import colorsys
+from math import sqrt
 import numpy as np
 from PySide6.QtCore import Qt, Signal, QPointF, QRectF
 from PySide6.QtGui import QColor, QPainter, QLinearGradient, QPen
 from PySide6.QtWidgets import (QApplication, QWidget, QLabel, QPushButton,
     QLineEdit, QSlider, QGridLayout, QVBoxLayout, QHBoxLayout)
 
-from .palette import PALETTE, ColourChoice, max_lightness
+from .palette import PALETTE, ColourChoice
 
 
 def hex_colour(codes):
@@ -149,22 +150,22 @@ class ColourPanel(QWidget):
         column.addLayout(brightness_row)
         self.brightness_slider=QSlider(Qt.Orientation.Horizontal)
         self.brightness_slider.setRange(0,10000)
-        self.brightness_slider.setAccessibleName("明るさ（Jz）")
+        self.brightness_slider.setAccessibleName("白換算の輝度")
         self.brightness_slider.valueChanged.connect(self.brightness_edited)
         self.brightness_slider.sliderPressed.connect(self.editing_started.emit)
         self.brightness_slider.sliderReleased.connect(self.editing_finished.emit)
         column.addWidget(self.brightness_slider)
         reset=QPushButton("基準色の明るさに戻す")
-        reset.clicked.connect(lambda:self.set_srgb(self.model.base_codes))
+        reset.clicked.connect(lambda:self.set_brightness(self.model.base_white_equivalent))
         column.addWidget(reset)
         self.preview=ColourPreview();column.addWidget(self.preview)
         self.note=QLabel();self.note.setWordWrap(True);column.addWidget(self.note)
+        self.note.setText("xy 色度を保ったまま輝度を調整します。")
         self.preview.failed.connect(self.preview_failed)
         self.sync_base();self.sync_result()
 
     def bind_colour(self,initial,mode,white_nits,context=None):
-        # Parent refreshes after each live edit. Keep the original hue/chroma
-        # anchor until the edited target, mode, white level or external colour changes.
+        # Keep the base RGB ratios through live refreshes, including at black.
         if (tuple(initial)==self.model.codes and self.model.mode==mode and
                 self.model.white_nits==white_nits and self._context==context):
             return
@@ -181,14 +182,14 @@ class ColourPanel(QWidget):
         self._syncing=False
 
     def sync_result(self):
-        position = self.model.jz / max_lightness(self.model.mode, self.model.white_nits)
+        nits = self.model.white_equivalent_luminance
+        # Give lower luminance values more slider travel.
+        position = sqrt(nits / self.model.limit)
         self._syncing=True
         self.brightness_slider.setValue(round(position*10000))
         self._syncing=False
-        self.level_label.setText(f"{self.model.white_equivalent_luminance:,.2f} nits")
+        self.level_label.setText(f"{nits:,.2f} nits")
         self.preview.set_colour(self.model)
-        self.note.setText("色域内に収めるため、色相を保って彩度を下げています。" if self.model.gamut_reduced
-                          else "色相とJzazbzの彩度成分（Chroma）を保って調整します。")
 
     def set_srgb(self,rgb):
         self.model.set_srgb(rgb);self.sync_base();self.sync_result()
@@ -202,6 +203,8 @@ class ColourPanel(QWidget):
         self.set_srgb(np.array(colorsys.hsv_to_rgb(value/3599,self.square.saturation,self.square.value))*255)
 
     def hex_edited(self):
+        if not self.hex_edit.isModified():
+            return
         text=self.hex_edit.text().lstrip("#")
         if len(text)==6:
             try:
@@ -212,7 +215,10 @@ class ColourPanel(QWidget):
     def brightness_edited(self,value):
         if self._syncing:return
         position = value / 10000
-        self.model.set_lightness(position * max_lightness(self.model.mode, self.model.white_nits))
+        self.set_brightness(position**2 * self.model.limit)
+
+    def set_brightness(self, nits):
+        self.model.set_white_equivalent_luminance(nits)
         self.sync_result()
         self.colour_changed.emit(self.model.codes)
 
@@ -228,6 +234,7 @@ class ColourPanel(QWidget):
         self.editing_finished.emit()
         self.shutdown()
         self.preview_error=False
+        self.note.setText("xy 色度を保ったまま輝度を調整します。")
         self.setEnabled(True)
         super().hideEvent(event)
 

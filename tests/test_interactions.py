@@ -246,7 +246,7 @@ def test_hdr_draft_initializes_at_display_sdr_white(editor):
     editor.set_tool("rectangle")
     editor.annotation_colour_changed((255, 255, 255))
     editor.set_mode(Mode.HDR)
-    assert editor.windowTitle().startswith("TY Screenshot v1.1.0 · HDR")
+    assert editor.windowTitle().startswith("TY Screenshot v1.1.1 · HDR")
     for white in (80, 240):
         canvas.set_display(SimpleNamespace(handle=0, white_nits=white, hdr=True))
         assert editor.color_button.text() == "色  #FFFFFF"
@@ -828,11 +828,11 @@ def test_inline_colour_drag_preserves_anchor_and_groups_undo(editor,border):
     panel=editor.border_colour_panel if border else editor.colour_panel
     button.click()
     original=canvas.document.border_color if border else canvas.document.annotations[0].color
-    anchor=panel.model.anchor.copy()
+    ratios=panel.model.rgb_ratios.copy()
     panel.brightness_slider.sliderPressed.emit()
     for value in (1000,3000,6000):
         panel.brightness_slider.setValue(value)
-        np.testing.assert_array_equal(panel.model.anchor,anchor)
+        np.testing.assert_array_equal(panel.model.rgb_ratios,ratios)
         actual=canvas.document.border_color if border else canvas.document.annotations[0].color
         assert actual==panel.selected_colour
     panel.brightness_slider.sliderReleased.emit()
@@ -840,3 +840,45 @@ def test_inline_colour_drag_preserves_anchor_and_groups_undo(editor,border):
     editor.undo()
     actual=canvas.document.border_color if border else canvas.document.annotations[0].color
     assert actual==original
+
+
+@pytest.mark.parametrize("border", [False, True])
+def test_bright_hdr_colour_survives_rebind_and_hex_confirmation(editor, tmp_path, border):
+    from PySide6.QtCore import QSettings
+    from PySide6.QtTest import QTest
+    from ty_screenshot.color import Mode
+    from ty_screenshot.palette import decode_colour
+    from ty_screenshot.tool_settings import ToolSettings
+
+    canvas = editor.canvas
+    path = str(tmp_path / "settings.ini")
+    storage = QSettings(path, QSettings.Format.IniFormat)
+    canvas.tool_settings = ToolSettings(storage)
+    editor.set_mode(Mode.HDR)
+    editor.set_tool("arrow")
+    button = editor.border_color_button if border else editor.color_button
+    panel = editor.border_colour_panel if border else editor.colour_panel
+    button.click()
+    panel.palette_buttons[2].click()
+    base_xyz = panel.model.rgb @ panel.model.matrix.T
+    xy = base_xyz[:2] / base_xyz.sum()
+    for position, target in ((1225, 150), (4472, 2000)):
+        panel.brightness_slider.setValue(position)
+        rgb = decode_colour(panel.selected_colour, Mode.HDR, 80)
+        assert rgb.max() == pytest.approx(target, abs=.2)
+        xyz = rgb @ panel.model.matrix.T
+        np.testing.assert_allclose(xyz[:2] / xyz.sum(), xy, atol=1e-12, rtol=0)
+    bright = panel.selected_colour
+
+    storage.sync()
+    canvas.tool_settings = ToolSettings(QSettings(path, QSettings.Format.IniFormat))
+    canvas.set_document(Document(np.zeros((40, 60, 3), np.float32), mode=Mode.HDR,
+                                 border_color=bright if border else (0, 0, 0)))
+    editor.changed()
+    assert panel.selected_colour == bright
+    hex_text = panel.hex_edit.text()
+    assert hex_text == "#FF0A0A"
+    assert button.text().endswith(hex_text)
+    QTest.keyClick(panel.hex_edit, Qt.Key.Key_Return)
+    assert panel.selected_colour == bright
+    assert (canvas.document.border_color if border else canvas.color) == bright
